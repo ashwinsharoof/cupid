@@ -5,6 +5,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -57,17 +58,21 @@ import {
   googleProvider,
   handleFirestoreError,
 } from './firebase';
-import type {
-  AppView,
-  ChatMessageDoc,
-  DailyStatusDoc,
-  DiscoveryProfile,
-  MatchDoc,
-  PrivateAccountDoc,
-  PublicProfileDoc,
-  PurchaseDoc,
-  StoreProduct,
-  VerificationRequestDoc,
+import { useOnlineStatus } from './hooks/usePWAInstall';
+import { sendAppNotification } from './lib/notifications';
+import {
+  LIMITS,
+  matchesInterestedIn,
+  type AppView,
+  type ChatMessageDoc,
+  type DailyStatusDoc,
+  type DiscoveryProfile,
+  type MatchDoc,
+  type PrivateAccountDoc,
+  type PublicProfileDoc,
+  type PurchaseDoc,
+  type StoreProduct,
+  type VerificationRequestDoc,
 } from './types';
 
 function sanitizeId(raw: string): string {
@@ -103,6 +108,7 @@ export default function App() {
   const [statusSaving, setStatusSaving] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [editProfileSaving, setEditProfileSaving] = useState(false);
+  const [editProfileError, setEditProfileError] = useState<string | null>(null);
   const [verificationOpen, setVerificationOpen] = useState(false);
   const [verificationSubmitting, setVerificationSubmitting] = useState(false);
   const [verificationRequest, setVerificationRequest] =
@@ -112,9 +118,22 @@ export default function App() {
   const [checkoutProcessing, setCheckoutProcessing] = useState(false);
   const [matchBanner, setMatchBanner] = useState<{ partner: DiscoveryProfile; matchId: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
   const inFlightLikesRef = useRef<Set<string>>(new Set());
   const inFlightRevealsRef = useRef<Set<string>>(new Set());
   const boostInFlightRef = useRef(false);
+  const matchesHydratedRef = useRef(false);
+  const prevMatchMessagesRef = useRef<Record<string, string>>({});
+  const activeViewRef = useRef<AppView>('discover');
+  const activeMatchIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeViewRef.current = activeView;
+  }, [activeView]);
+
+  useEffect(() => {
+    activeMatchIdRef.current = activeMatchId;
+  }, [activeMatchId]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -140,6 +159,8 @@ export default function App() {
         setStatuses([]);
         setCommunityProfiles([]);
         setVerificationRequest(null);
+        matchesHydratedRef.current = false;
+        prevMatchMessagesRef.current = {};
       }
     });
     return unsub;
@@ -242,6 +263,7 @@ export default function App() {
               kids: data.kids,
               zodiac: data.zodiac,
               spokenLanguages: data.spokenLanguages,
+              motherTongue: data.motherTongue,
               promptQuestion: data.promptQuestion,
               promptAnswer: data.promptAnswer,
               radarAngle: Math.abs(data.displayName.charCodeAt(0) * 19) % 360,
@@ -289,6 +311,31 @@ export default function App() {
       (snap) => {
         const next: MatchDoc[] = [];
         snap.forEach((d) => next.push(d.data() as MatchDoc));
+        if (matchesHydratedRef.current) {
+          for (const m of next) {
+            const prevMsg = prevMatchMessagesRef.current[m.matchId];
+            const isNewMsg =
+              prevMsg !== undefined && Boolean(m.lastMessage) && m.lastMessage !== prevMsg;
+            const isDifferentThread =
+              document.hidden ||
+              activeViewRef.current !== 'chat' ||
+              activeMatchIdRef.current !== m.matchId;
+            if (isNewMsg && isDifferentThread) {
+              void sendAppNotification({
+                title: `New message from ${m.partnerName}`,
+                body: m.lastMessage,
+                tag: `cupid-msg-${m.matchId}`,
+                category: 'messages',
+              });
+            }
+          }
+        }
+        const nextMap: Record<string, string> = {};
+        for (const m of next) {
+          nextMap[m.matchId] = m.lastMessage || '';
+        }
+        prevMatchMessagesRef.current = nextMap;
+        matchesHydratedRef.current = true;
         setMatches(next);
         setActiveMatchId((curr) => (curr && next.some((m) => m.matchId === curr) ? curr : next[0]?.matchId || null));
       },
@@ -327,6 +374,12 @@ export default function App() {
   const allProfiles = useMemo(
     () => [...communityProfiles, ...CURATED_PROFILES],
     [communityProfiles],
+  );
+
+  const userPreference = publicProfile?.interestedIn || 'Everyone';
+  const preferredProfiles = useMemo(
+    () => allProfiles.filter((p) => matchesInterestedIn(p.gender, userPreference)),
+    [allProfiles, userPreference],
   );
 
   const allStoreProducts = useMemo(
@@ -718,6 +771,12 @@ export default function App() {
         setActiveView('chat');
       } else if (outcome.status === 'matched') {
         setMatchBanner({ partner: profile, matchId: outcome.matchId });
+        void sendAppNotification({
+          title: `It's a match with ${profile.displayName}!`,
+          body: `You and ${profile.displayName} from ${profile.city} liked each other.`,
+          tag: `cupid-match-${outcome.matchId}`,
+          category: 'matches',
+        });
         if (action === 'superlike') {
           showToast(`Super Like matched with ${profile.displayName}!`);
         }
@@ -822,6 +881,12 @@ export default function App() {
       setRevealedIds((prev) => (prev.includes(profile.id) ? prev : [...prev, profile.id]));
       if (outcome.status === 'revealed') {
         showToast(`Revealed ${profile.displayName}`);
+        void sendAppNotification({
+          title: `${profile.displayName} unlocked`,
+          body: `Say hello to ${profile.displayName} from ${profile.city}.`,
+          tag: `cupid-reveal-${profile.id}`,
+          category: 'likes',
+        });
       }
     } catch (err) {
       handleFirestoreError(err, failingOp, failingPath);
@@ -1018,93 +1083,308 @@ export default function App() {
   const handleSaveEditedProfile = async (payload: EditProfilePayload) => {
     if (!user || !publicProfile) return;
     setEditProfileSaving(true);
-    try {
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'users_public', user.uid), {
-        displayName: payload.displayName,
-        age: payload.age,
-        city: payload.city,
-        country: payload.country,
-        continent: payload.continent,
-        language: payload.language,
-        intention: payload.intention,
-        bio: payload.bio,
-        photoUrl: payload.photoUrl,
-        photos: payload.photos,
-        interests: payload.interests,
-        gender: payload.gender,
-        interestedIn: payload.interestedIn,
-        occupation: payload.occupation,
-        education: payload.education,
-        religion: payload.religion,
-        heightCm: payload.heightCm,
-        smoking: payload.smoking,
-        drinking: payload.drinking,
-        pets: payload.pets,
-        kids: payload.kids,
-        zodiac: payload.zodiac,
-        spokenLanguages: payload.spokenLanguages,
-        promptQuestion: payload.promptQuestion,
-        promptAnswer: payload.promptAnswer,
-        updatedAt: serverTimestamp(),
-      });
-      if (publicProfile.dailyStatus) {
-        batch.set(doc(db, 'daily_statuses', user.uid), {
-          userId: user.uid,
-          displayName: payload.displayName,
-          city: payload.city,
-          statusText: publicProfile.dailyStatus,
-          mood: publicProfile.dailyStatusMood,
-          photoUrl: payload.photoUrl,
-          isActive: true,
-          updatedAt: serverTimestamp(),
-        });
+    setEditProfileError(null);
+    const sanitizedAge = Math.min(
+      LIMITS.ageMax,
+      Math.max(LIMITS.ageMin, Math.trunc(Number(payload.age) || 18)),
+    );
+    const rawHeight = Math.trunc(Number(payload.heightCm) || 0);
+    const sanitizedHeight =
+      rawHeight >= LIMITS.heightMin && rawHeight <= LIMITS.heightMax ? rawHeight : 0;
+    const sanitizedPhotos = (payload.photos || []).slice(0, LIMITS.photosMax);
+    const sanitizedPhotoUrl = (payload.photoUrl || sanitizedPhotos[0] || '').trim();
+    const sanitizedInterests = (payload.interests || [])
+      .map((item) => item.trim().slice(0, 28))
+      .filter(Boolean)
+      .slice(0, LIMITS.interestsMax);
+    const sanitizedLanguages = (payload.spokenLanguages || [])
+      .map((item) => item.trim().slice(0, 32))
+      .filter(Boolean)
+      .slice(0, LIMITS.spokenLanguagesMax);
+    const sanitizedMotherTongue = (payload.motherTongue || '')
+      .trim()
+      .slice(0, LIMITS.motherTongueMax);
+    const sanitizedPromptAnswer = (payload.promptAnswer || '')
+      .trim()
+      .slice(0, LIMITS.promptAnswerMax);
+    const sanitizedPromptQuestion = sanitizedPromptAnswer
+      ? (payload.promptQuestion || '').trim().slice(0, 100)
+      : '';
+
+    const candidateFields: Record<string, unknown> = {
+      displayName: payload.displayName.trim().slice(0, LIMITS.displayNameMax),
+      age: sanitizedAge,
+      city: payload.city.trim().slice(0, LIMITS.cityMax),
+      country: payload.country.trim().slice(0, LIMITS.countryMax),
+      continent: payload.continent,
+      language: payload.language.trim().slice(0, 32),
+      intention: payload.intention,
+      bio: (payload.bio || '').trim().slice(0, LIMITS.bioMax),
+      photoUrl: sanitizedPhotoUrl,
+      photos: sanitizedPhotos,
+      interests: sanitizedInterests,
+      gender: (payload.gender || '').trim().slice(0, 32),
+      interestedIn: payload.interestedIn,
+      occupation: (payload.occupation || '').trim().slice(0, LIMITS.occupationMax),
+      education: (payload.education || '').trim().slice(0, 60),
+      religion: (payload.religion || '').trim().slice(0, 40),
+      heightCm: sanitizedHeight,
+      smoking: (payload.smoking || '').trim().slice(0, 30),
+      drinking: (payload.drinking || '').trim().slice(0, 30),
+      pets: (payload.pets || '').trim().slice(0, 30),
+      kids: (payload.kids || '').trim().slice(0, 40),
+      zodiac: (payload.zodiac || '').trim().slice(0, 24),
+      spokenLanguages: sanitizedLanguages,
+      motherTongue: sanitizedMotherTongue,
+      promptQuestion: sanitizedPromptQuestion,
+      promptAnswer: sanitizedPromptAnswer,
+    };
+
+    const existingRecord = publicProfile as unknown as Record<string, unknown>;
+    const minimalUpdate: Record<string, unknown> = {};
+    for (const [key, nextVal] of Object.entries(candidateFields)) {
+      const prevVal = existingRecord[key];
+      if (prevVal === undefined) {
+        if (nextVal === '' || nextVal === 0) continue;
+        if (Array.isArray(nextVal) && nextVal.length === 0) continue;
+        if (
+          key === 'photos' &&
+          Array.isArray(nextVal) &&
+          nextVal.length === 1 &&
+          nextVal[0] === (publicProfile.photoUrl || '').trim()
+        ) {
+          continue;
+        }
+        if (
+          key === 'spokenLanguages' &&
+          Array.isArray(nextVal) &&
+          nextVal.length === 1 &&
+          nextVal[0] === (publicProfile.language || '').trim()
+        ) {
+          continue;
+        }
       }
-      await batch.commit();
+      const same =
+        Array.isArray(nextVal) && Array.isArray(prevVal)
+          ? nextVal.length === prevVal.length &&
+            nextVal.every((item, idx) => item === prevVal[idx])
+          : nextVal === prevVal;
+      if (!same) {
+        minimalUpdate[key] = nextVal;
+      }
+    }
+    const changedKeys = Object.keys(minimalUpdate).sort();
+    minimalUpdate.updatedAt = serverTimestamp();
+
+    const publicUpdate = candidateFields as {
+      displayName: string;
+      age: number;
+      city: string;
+      country: string;
+      continent: PublicProfileDoc['continent'];
+      language: string;
+      intention: PublicProfileDoc['intention'];
+      bio: string;
+      photoUrl: string;
+      photos: string[];
+      interests: string[];
+      gender: string;
+      interestedIn: NonNullable<PublicProfileDoc['interestedIn']>;
+      occupation: string;
+      education: string;
+      religion: string;
+      heightCm: number;
+      smoking: string;
+      drinking: string;
+      pets: string;
+      kids: string;
+      zodiac: string;
+      spokenLanguages: string[];
+      motherTongue: string;
+      promptQuestion: string;
+      promptAnswer: string;
+    };
+
+    try {
+      if (changedKeys.length > 0) {
+        await updateDoc(doc(db, 'users_public', user.uid), minimalUpdate);
+      }
+
+      if (
+        publicProfile.dailyStatus &&
+        (changedKeys.includes('displayName') ||
+          changedKeys.includes('city') ||
+          changedKeys.includes('photoUrl'))
+      ) {
+        try {
+          await setDoc(doc(db, 'daily_statuses', user.uid), {
+            userId: user.uid,
+            displayName: publicUpdate.displayName,
+            city: publicUpdate.city,
+            statusText: publicProfile.dailyStatus.slice(0, LIMITS.statusMax),
+            mood: (publicProfile.dailyStatusMood || '').slice(0, LIMITS.moodMax),
+            photoUrl: sanitizedPhotoUrl,
+            isActive: true,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (statusErr) {
+          console.warn(
+            'Could not sync daily status after profile update:',
+            statusErr,
+          );
+        }
+      }
 
       setPublicProfile({
         ...publicProfile,
-        displayName: payload.displayName,
-        age: payload.age,
-        city: payload.city,
-        country: payload.country,
-        continent: payload.continent,
-        language: payload.language,
-        intention: payload.intention,
-        bio: payload.bio,
-        photoUrl: payload.photoUrl,
-        photos: payload.photos,
-        interests: payload.interests,
-        gender: payload.gender,
-        interestedIn: payload.interestedIn,
-        occupation: payload.occupation,
-        education: payload.education,
-        religion: payload.religion,
-        heightCm: payload.heightCm,
-        smoking: payload.smoking,
-        drinking: payload.drinking,
-        pets: payload.pets,
-        kids: payload.kids,
-        zodiac: payload.zodiac,
-        spokenLanguages: payload.spokenLanguages,
-        promptQuestion: payload.promptQuestion,
-        promptAnswer: payload.promptAnswer,
+        ...publicUpdate,
       });
       setStatuses((prev) =>
         prev.map((s) =>
           s.userId === user.uid
             ? {
                 ...s,
-                displayName: payload.displayName,
-                city: payload.city,
-                photoUrl: payload.photoUrl,
+                displayName: publicUpdate.displayName,
+                city: publicUpdate.city,
+                photoUrl: publicUpdate.photoUrl,
               }
             : s,
         ),
       );
       setEditProfileOpen(false);
-      showToast('Profile updated');
+      setEditProfileError(null);
+      showToast(
+        publicUpdate.interestedIn === 'Everyone'
+          ? 'Profile updated — showing everyone'
+          : `Profile updated — showing only ${publicUpdate.interestedIn.toLowerCase()} profiles`,
+      );
     } catch (err) {
+      const failedChecks: string[] = [];
+      let serverDiag: Record<string, unknown> = {};
+      try {
+        const [tokenResult, serverSnap] = await Promise.all([
+          user.getIdTokenResult(),
+          getDocFromServer(doc(db, 'users_public', user.uid)),
+        ]);
+        const claims = tokenResult.claims as Record<string, unknown>;
+        const tokenEmailVerified = claims.email_verified === true;
+        if (!tokenEmailVerified) failedChecks.push('token.email_verified!=true');
+        if (claims.user_id !== user.uid && claims.sub !== user.uid) {
+          failedChecks.push('token.uid!=user.uid');
+        }
+        const serverData = serverSnap.exists()
+          ? (serverSnap.data() as Record<string, unknown>)
+          : null;
+        if (!serverData) {
+          failedChecks.push('serverDocMissing');
+        } else {
+          const merged: Record<string, unknown> = { ...serverData, ...minimalUpdate };
+          const checkStr = (k: string, min: number, max: number) => {
+            if (!(k in merged)) return;
+            const v = merged[k];
+            if (typeof v !== 'string' || v.length < min || v.length > max) {
+              failedChecks.push(`${k}:${typeof v}:${typeof v === 'string' ? v.length : 'na'}`);
+            }
+          };
+          const checkPhoto = (k: string, v: unknown) => {
+            if (typeof v !== 'string') {
+              failedChecks.push(`${k}:notString`);
+              return;
+            }
+            if (v.length > 200000) failedChecks.push(`${k}:len=${v.length}`);
+            if (v.length > 0 && !/^(https?:\/\/|\/|data:image\/)/.test(v)) {
+              failedChecks.push(`${k}:badPrefix`);
+            }
+          };
+          if (serverData.userId !== user.uid) failedChecks.push('server.userId!=uid');
+          if (typeof serverData.verified !== 'boolean') failedChecks.push(`server.verified:${typeof serverData.verified}`);
+          if (typeof serverData.isPublic !== 'boolean') failedChecks.push(`server.isPublic:${typeof serverData.isPublic}`);
+          if (!serverData.createdAt || typeof (serverData.createdAt as { toMillis?: unknown }).toMillis !== 'function') {
+            failedChecks.push(`server.createdAt:${typeof serverData.createdAt}`);
+          }
+          if (typeof merged.age !== 'number' || !Number.isInteger(merged.age) || merged.age < 18 || merged.age > 99) {
+            failedChecks.push(`age:${typeof merged.age}:${String(merged.age)}`);
+          }
+          if ('heightCm' in merged && (typeof merged.heightCm !== 'number' || !Number.isInteger(merged.heightCm) || (merged.heightCm !== 0 && (merged.heightCm < 120 || merged.heightCm > 230)))) {
+            failedChecks.push(`heightCm:${typeof merged.heightCm}:${String(merged.heightCm)}`);
+          }
+          checkStr('displayName', 1, 60);
+          checkStr('city', 1, 60);
+          checkStr('country', 1, 60);
+          checkStr('bio', 0, 320);
+          checkStr('language', 2, 32);
+          checkStr('dailyStatus', 0, 100);
+          checkStr('dailyStatusMood', 0, 24);
+          checkStr('gender', 0, 32);
+          checkStr('occupation', 0, 60);
+          checkStr('education', 0, 60);
+          checkStr('religion', 0, 40);
+          checkStr('smoking', 0, 30);
+          checkStr('drinking', 0, 30);
+          checkStr('pets', 0, 30);
+          checkStr('kids', 0, 40);
+          checkStr('zodiac', 0, 24);
+          checkStr('motherTongue', 0, 40);
+          checkStr('promptQuestion', 0, 100);
+          checkStr('promptAnswer', 0, 220);
+          if ('continent' in merged && !['Asia', 'Europe', 'North America', 'South America', 'Africa', 'Oceania'].includes(String(merged.continent))) {
+            failedChecks.push(`continent:${String(merged.continent)}`);
+          }
+          if ('intention' in merged && !['Long-term relationship', 'Cultural exchange', 'Local friends & dating', 'Open to anything'].includes(String(merged.intention))) {
+            failedChecks.push(`intention:${String(merged.intention)}`);
+          }
+          if ('interestedIn' in merged && !['Male', 'Female', 'Everyone'].includes(String(merged.interestedIn))) {
+            failedChecks.push(`interestedIn:${String(merged.interestedIn)}`);
+          }
+          if ('photoUrl' in merged) checkPhoto('photoUrl', merged.photoUrl);
+          if ('photos' in merged) {
+            if (!Array.isArray(merged.photos) || merged.photos.length > 6) {
+              failedChecks.push('photos:badArray');
+            } else if (merged.photos.length > 0) {
+              checkPhoto('photos[0]', merged.photos[0]);
+            }
+          }
+          if ('interests' in merged) {
+            if (!Array.isArray(merged.interests) || merged.interests.length > 8 || (merged.interests.length > 0 && typeof merged.interests[0] !== 'string')) {
+              failedChecks.push('interests:badArray');
+            }
+          }
+          if ('spokenLanguages' in merged) {
+            if (!Array.isArray(merged.spokenLanguages) || merged.spokenLanguages.length > 6 || (merged.spokenLanguages.length > 0 && typeof merged.spokenLanguages[0] !== 'string')) {
+              failedChecks.push('spokenLanguages:badArray');
+            }
+          }
+          serverDiag = {
+            tokenEmailVerified,
+            serverKeys: Object.keys(serverData).sort(),
+            serverCreatedAtType: serverData.createdAt ? typeof (serverData.createdAt as { toMillis?: unknown }).toMillis : 'missing',
+            serverUpdatedAtType: serverData.updatedAt ? typeof (serverData.updatedAt as { toMillis?: unknown }).toMillis : 'missing',
+            serverAgeType: typeof serverData.age,
+            serverAgeInt: typeof serverData.age === 'number' && Number.isInteger(serverData.age),
+            serverPhotoUrlLen: typeof serverData.photoUrl === 'string' ? serverData.photoUrl.length : -1,
+            serverSignInProvider: tokenResult.signInProvider,
+          };
+        }
+      } catch (diagErr) {
+        serverDiag = { diagErr: diagErr instanceof Error ? diagErr.message : String(diagErr) };
+      }
+
+      const diag = {
+        changedKeys,
+        failedChecks,
+        errCode: (err as { code?: string })?.code || 'unknown',
+        ...serverDiag,
+      };
+      console.error('users_public update diagnostic:', JSON.stringify(diag));
+      const detail =
+        failedChecks.length > 0
+          ? `checks: ${failedChecks.join(', ')}`
+          : `fields: ${changedKeys.join(', ') || 'none'}; code: ${String(diag.errCode)}; emailVerifiedClaim: ${String(serverDiag.tokenEmailVerified)}`;
+      setEditProfileError(
+        err instanceof Error
+          ? `Could not save profile: ${err.message} (${detail})`
+          : `Could not save profile (${detail}).`,
+      );
       handleFirestoreError(err, OperationType.UPDATE, `users_public/${user.uid}`);
     } finally {
       setEditProfileSaving(false);
@@ -1151,6 +1431,7 @@ export default function App() {
         translatedLang: '',
         createdAt: serverTimestamp(),
       });
+      prevMatchMessagesRef.current[match.matchId] = text.slice(0, 290);
       await updateDoc(doc(db, 'matches', match.matchId), {
         lastMessage: text.slice(0, 290),
         lastMessageAt: serverTimestamp(),
@@ -1175,6 +1456,8 @@ export default function App() {
           if (resp.ok) {
             const data = (await resp.json()) as { replyText?: string; language?: string };
             if (data.replyText) {
+              const replyPreview = data.replyText.slice(0, 290);
+              prevMatchMessagesRef.current[match.matchId] = replyPreview;
               await addDoc(collection(db, 'matches', match.matchId, 'messages'), {
                 authorUid: user.uid,
                 senderRole: 'partner',
@@ -1185,10 +1468,22 @@ export default function App() {
                 createdAt: serverTimestamp(),
               });
               await updateDoc(doc(db, 'matches', match.matchId), {
-                lastMessage: data.replyText.slice(0, 290),
+                lastMessage: replyPreview,
                 lastMessageAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
               });
+              if (
+                document.hidden ||
+                activeViewRef.current !== 'chat' ||
+                activeMatchIdRef.current !== match.matchId
+              ) {
+                void sendAppNotification({
+                  title: `New message from ${partner.displayName}`,
+                  body: data.replyText.slice(0, 140),
+                  tag: `cupid-msg-${match.matchId}`,
+                  category: 'messages',
+                });
+              }
             }
           }
         } catch {
@@ -1322,6 +1617,13 @@ export default function App() {
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] glass-panel rounded-2xl px-4 py-2.5 text-xs font-medium text-white shadow-2xl border border-rose-400/30 animate-toast-in whitespace-nowrap">
           {toast}
+        </div>
+      )}
+
+      {/* Offline banner */}
+      {!isOnline && (
+        <div className="fixed bottom-[72px] lg:bottom-4 left-1/2 -translate-x-1/2 z-[55] rounded-2xl bg-[#2a1228]/95 border border-amber-400/35 px-4 py-2 text-xs font-medium text-amber-100 shadow-xl backdrop-blur-md whitespace-nowrap">
+          You&apos;re offline — showing cached Cupid view
         </div>
       )}
 
@@ -1484,7 +1786,7 @@ export default function App() {
             profiles={allProfiles}
             swipedIds={swipedIds}
             privateAccount={privateAccount}
-            defaultInterestedIn={publicProfile.interestedIn || 'Everyone'}
+            defaultInterestedIn={userPreference}
             onLike={handleLike}
             onSuperLike={handleSuperLike}
             onPass={handlePass}
@@ -1496,7 +1798,7 @@ export default function App() {
 
         {activeView === 'map' && (
           <RadarMapView
-            profiles={allProfiles}
+            profiles={preferredProfiles}
             currentUserPublic={publicProfile}
             privateAccount={privateAccount}
             onLike={handleLike}
@@ -1507,7 +1809,7 @@ export default function App() {
 
         {activeView === 'likes' && (
           <LikesView
-            profiles={allProfiles}
+            profiles={preferredProfiles}
             revealedIds={revealedIds}
             privateAccount={privateAccount}
             onReveal={handleReveal}
@@ -1554,6 +1856,7 @@ export default function App() {
             onUpdateLanguage={handleUpdateLanguage}
             onUpdateBio={handleUpdateBio}
             onOpenStore={() => setActiveView('store')}
+            onNotifyToast={showToast}
             onSignOut={handleSignOut}
           />
         )}
@@ -1601,7 +1904,11 @@ export default function App() {
         <EditProfileModal
           profile={publicProfile}
           saving={editProfileSaving}
-          onClose={() => setEditProfileOpen(false)}
+          saveError={editProfileError}
+          onClose={() => {
+            setEditProfileOpen(false);
+            setEditProfileError(null);
+          }}
           onSave={handleSaveEditedProfile}
         />
       )}

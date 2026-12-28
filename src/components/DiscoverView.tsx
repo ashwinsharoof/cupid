@@ -30,6 +30,7 @@ import {
   type DiscoveryProfile,
   type InterestedIn,
   type PrivateAccountDoc,
+  matchesInterestedIn as matchesGenderPreference,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
 
@@ -53,11 +54,7 @@ function matchesInterestedIn(
   profile: DiscoveryProfile,
   interestedIn: InterestedIn,
 ): boolean {
-  if (interestedIn === 'Everyone') return true;
-  const g = (profile.gender || '').trim().toLowerCase();
-  if (interestedIn === 'Female') return g === 'woman' || g === 'female';
-  if (interestedIn === 'Male') return g === 'man' || g === 'male';
-  return true;
+  return matchesGenderPreference(profile.gender, interestedIn);
 }
 
 function matchesLanguage(profile: DiscoveryProfile, targetLang: string): boolean {
@@ -118,6 +115,11 @@ export function DiscoverView({
         ? prev
         : { ...prev, interestedIn: defaultInterestedIn },
     );
+    setSelectedProfile(null);
+    setActiveIndex(0);
+    if (feedRef.current) {
+      feedRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [defaultInterestedIn]);
 
   const isGlobalUnlocked =
@@ -134,29 +136,31 @@ export function DiscoverView({
     return count;
   }, [filters]);
 
-  // Unique available countries (filtered by draft continent when open)
+  // Unique available countries (filtered by draft preference & continent when open)
   const availableCountries = useMemo(() => {
     const set = new Set<string>();
     for (const p of profiles) {
+      if (!matchesInterestedIn(p, draftFilters.interestedIn)) continue;
       if (draftFilters.continent !== 'Any' && p.continent !== draftFilters.continent) {
         continue;
       }
       if (p.country) set.add(p.country);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [profiles, draftFilters.continent]);
+  }, [profiles, draftFilters.interestedIn, draftFilters.continent]);
 
-  // Unique available languages from profiles
+  // Unique available languages from matching profiles
   const availableLanguages = useMemo(() => {
     const set = new Set<string>();
     for (const p of profiles) {
+      if (!matchesInterestedIn(p, draftFilters.interestedIn)) continue;
       if (p.language) set.add(p.language);
       p.spokenLanguages?.forEach((l) => {
         if (l) set.add(l);
       });
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [profiles]);
+  }, [profiles, draftFilters.interestedIn]);
 
   const applyPredicate = useCallback(
     (p: DiscoveryProfile, f: DiscoverFilters) => {
@@ -233,9 +237,14 @@ export function DiscoverView({
   };
 
   const handleClearFilters = () => {
-    setFilters(DEFAULT_FILTERS);
-    setDraftFilters(DEFAULT_FILTERS);
+    const reset: DiscoverFilters = {
+      ...DEFAULT_FILTERS,
+      interestedIn: defaultInterestedIn,
+    };
+    setFilters(reset);
+    setDraftFilters(reset);
     setFilterOpen(false);
+    setSelectedProfile(null);
     setActiveIndex(0);
     if (feedRef.current) {
       feedRef.current.scrollTo({ top: 0, behavior: 'auto' });
@@ -968,6 +977,14 @@ export function DiscoverView({
                       ? selectedProfile.spokenLanguages.join(' · ')
                       : selectedProfile.language}
                   </p>
+                  {selectedProfile.motherTongue && (
+                    <p className="text-xs text-[#c7badb]">
+                      Mother tongue:{' '}
+                      <span className="text-white font-medium">
+                        {selectedProfile.motherTongue}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 {selectedProfile.interests?.length > 0 && (

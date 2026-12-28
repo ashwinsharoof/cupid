@@ -68,6 +68,17 @@ export type InterestedIn = 'Female' | 'Male' | 'Everyone';
 
 export const INTERESTED_IN_OPTIONS: InterestedIn[] = ['Female', 'Male', 'Everyone'];
 
+export function matchesInterestedIn(
+  gender: string | undefined,
+  interestedIn: InterestedIn,
+): boolean {
+  if (interestedIn === 'Everyone') return true;
+  const g = (gender || '').trim().toLowerCase();
+  if (interestedIn === 'Female') return g === 'woman' || g === 'female';
+  if (interestedIn === 'Male') return g === 'man' || g === 'male';
+  return true;
+}
+
 export const EDUCATION_OPTIONS = [
   'High school',
   'Trade / Diploma',
@@ -135,6 +146,7 @@ export const LIMITS = {
   messageMax: 800,
   interestsMax: 8,
   spokenLanguagesMax: 6,
+  motherTongueMax: 40,
   photosMax: 6,
   occupationMax: 60,
   promptAnswerMax: 220,
@@ -173,6 +185,7 @@ export interface DiscoveryProfile {
   kids?: string;
   zodiac?: string;
   spokenLanguages?: string[];
+  motherTongue?: string;
   promptQuestion?: string;
   promptAnswer?: string;
   /** Polar angle in degrees for stylized radar map */
@@ -216,6 +229,7 @@ export interface PublicProfileDoc {
   kids?: string;
   zodiac?: string;
   spokenLanguages?: string[];
+  motherTongue?: string;
   promptQuestion?: string;
   promptAnswer?: string;
   createdAt?: unknown;

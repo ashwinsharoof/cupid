@@ -46,6 +46,7 @@ export interface EditProfilePayload {
   kids: string;
   zodiac: string;
   spokenLanguages: string[];
+  motherTongue: string;
   promptQuestion: string;
   promptAnswer: string;
 }
@@ -103,6 +104,7 @@ function compressImageFile(file: File): Promise<string> {
 interface EditProfileModalProps {
   profile: PublicProfileDoc;
   saving: boolean;
+  saveError?: string | null;
   onClose: () => void;
   onSave: (payload: EditProfilePayload) => void;
 }
@@ -110,6 +112,7 @@ interface EditProfileModalProps {
 export function EditProfileModal({
   profile,
   saving,
+  saveError,
   onClose,
   onSave,
 }: EditProfileModalProps) {
@@ -158,6 +161,7 @@ export function EditProfileModal({
   const [spokenLanguages, setSpokenLanguages] = useState<string[]>(
     profile.spokenLanguages?.length ? profile.spokenLanguages : [profile.language],
   );
+  const [motherTongue, setMotherTongue] = useState(profile.motherTongue || '');
   const [promptQuestion, setPromptQuestion] = useState(
     profile.promptQuestion || PROMPT_QUESTIONS[0],
   );
@@ -310,6 +314,7 @@ export function EditProfileModal({
       kids: kids.slice(0, 40),
       zodiac: zodiac.slice(0, 24),
       spokenLanguages: spokenLanguages.slice(0, LIMITS.spokenLanguagesMax),
+      motherTongue: motherTongue.trim().slice(0, LIMITS.motherTongueMax),
       promptQuestion: promptAnswer.trim() ? promptQuestion.slice(0, 100) : '',
       promptAnswer: promptAnswer.trim().slice(0, LIMITS.promptAnswerMax),
     });
@@ -684,20 +689,33 @@ export function EditProfileModal({
                   );
                 })}
               </div>
-              <label className="block space-y-1.5 pt-1">
-                <span className="text-xs text-[#a199b5]">Primary profile language</span>
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full sm:w-56 min-h-[42px] rounded-xl bg-[#161022] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-rose-400/70"
-                >
-                  {LANGUAGES.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="block space-y-1.5">
+                  <span className="text-xs text-[#a199b5]">Primary profile language</span>
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#161022] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-rose-400/70"
+                  >
+                    {LANGUAGES.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs text-[#a199b5]">Mother tongue</span>
+                  <input
+                    type="text"
+                    value={motherTongue}
+                    onChange={(e) => setMotherTongue(e.target.value)}
+                    maxLength={LIMITS.motherTongueMax}
+                    placeholder="e.g. Malayalam, Tamil, Hindi"
+                    className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white placeholder:text-[#766d8c] focus:outline-none focus:border-rose-400/70"
+                  />
+                </label>
+              </div>
             </div>
           </section>
 
@@ -882,9 +900,9 @@ export function EditProfileModal({
             </div>
           </section>
 
-          {error && (
+          {(error || saveError) && (
             <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3.5 py-2.5">
-              {error}
+              {error || saveError}
             </p>
           )}
 

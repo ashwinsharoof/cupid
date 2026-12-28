@@ -38,6 +38,7 @@
         "kids": { "type": "string", "maxLength": 40 },
         "zodiac": { "type": "string", "maxLength": 24 },
         "spokenLanguages": { "type": "array" },
+        "motherTongue": { "type": "string", "maxLength": 40 },
         "promptQuestion": { "type": "string", "maxLength": 100 },
         "promptAnswer": { "type": "string", "maxLength": 220 },
         "createdAt": { "type": "string", "format": "date-time" },

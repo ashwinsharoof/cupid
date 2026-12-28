@@ -27,6 +27,7 @@ import {
   type VerificationRequestDoc,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { NotificationSettingsCard } from './NotificationSettingsCard';
 
 interface ProfileViewProps {
   publicProfile: PublicProfileDoc;
@@ -39,6 +40,7 @@ interface ProfileViewProps {
   onUpdateLanguage: (language: string) => void;
   onUpdateBio: (bio: string) => void;
   onOpenStore: () => void;
+  onNotifyToast: (message: string) => void;
   onSignOut: () => void;
 }
 
@@ -53,6 +55,7 @@ export function ProfileView({
   onUpdateLanguage,
   onUpdateBio,
   onOpenStore,
+  onNotifyToast,
   onSignOut,
 }: ProfileViewProps) {
   const [editingBio, setEditingBio] = useState(false);
@@ -394,6 +397,9 @@ export function ProfileView({
         </div>
       </div>
 
+      {/* App Install & Push Notifications (iOS & Android) */}
+      <NotificationSettingsCard onNotifyToast={onNotifyToast} />
+
       {/* Personal Details & Lifestyle (Bumpy-style) */}
       <div className="glass-panel rounded-3xl p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
@@ -449,11 +455,25 @@ export function ProfileView({
           ))}
         </div>
 
-        <div className="pt-4 border-t border-white/10 space-y-1">
-          <p className="text-[11px] text-[#766d8c]">Languages spoken</p>
-          <p className="text-sm text-[#f5f2fa] font-medium">
-            {spokenList.join(' · ')}
-          </p>
+        <div className="pt-4 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <p className="text-[11px] text-[#766d8c]">Languages spoken</p>
+            <p className="text-sm text-[#f5f2fa] font-medium">
+              {spokenList.join(' · ')}
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="text-[11px] text-[#766d8c]">Mother tongue</p>
+            <p
+              className={`text-sm ${
+                publicProfile.motherTongue
+                  ? 'text-[#f5f2fa] font-medium'
+                  : 'text-[#5b5370]'
+              }`}
+            >
+              {publicProfile.motherTongue || 'Add in edit'}
+            </p>
+          </div>
         </div>
 
         {publicProfile.promptAnswer && (

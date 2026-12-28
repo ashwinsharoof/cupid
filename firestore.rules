@@ -78,12 +78,8 @@ service cloud.firestore {
     }
 
     function isValidPhotoString(val) {
-      return val is string && val.size() <= 140000 && (
-        val.size() == 0
-        || (val.size() >= 8 && val[0:8] == 'https://')
-        || (val.size() >= 7 && val[0:7] == 'http://')
-        || (val.size() >= 1 && val[0:1] == '/')
-        || (val.size() >= 11 && val[0:11] == 'data:image/')
+      return val is string && val.size() <= 200000 && (
+        val.size() == 0 || val.matches('^(https?://|/|data:image/).*')
       );
     }
 
@@ -115,7 +111,7 @@ service cloud.firestore {
           'interests', 'dailyStatus', 'dailyStatusMood', 'isPublic',
           'gender', 'interestedIn', 'occupation', 'education', 'religion', 'heightCm',
           'smoking', 'drinking', 'pets', 'kids', 'zodiac',
-          'spokenLanguages', 'promptQuestion', 'promptAnswer',
+          'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
@@ -148,9 +144,46 @@ service cloud.firestore {
         && isOptionalText(data, 'kids', 40)
         && isOptionalText(data, 'zodiac', 24)
         && isOptionalSpokenLanguages(data)
+        && isOptionalText(data, 'motherTongue', 40)
         && isOptionalText(data, 'promptQuestion', 100)
         && isOptionalText(data, 'promptAnswer', 220)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfileUpdate(data) {
+      return isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && (!('displayName' in data) || isValidShortText(data.displayName, 1, 60))
+        && (!('age' in data) || (data.age is int && data.age >= 18 && data.age <= 99))
+        && (!('city' in data) || isValidShortText(data.city, 1, 60))
+        && (!('country' in data) || isValidShortText(data.country, 1, 60))
+        && (!('continent' in data) || isValidContinent(data.continent))
+        && (!('bio' in data) || isValidShortText(data.bio, 0, 320))
+        && (!('intention' in data) || isValidIntention(data.intention))
+        && (!('language' in data) || isValidShortText(data.language, 2, 32))
+        && (!('verified' in data) || data.verified is bool)
+        && (!('photoUrl' in data) || isValidPhotoString(data.photoUrl))
+        && isOptionalPhotos(data)
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 8 && (data.interests.size() == 0 || data.interests[0] is string)))
+        && isOptionalText(data, 'dailyStatus', 100)
+        && isOptionalText(data, 'dailyStatusMood', 24)
+        && (!('isPublic' in data) || data.isPublic is bool)
+        && isOptionalText(data, 'gender', 32)
+        && isOptionalInterestedIn(data)
+        && isOptionalText(data, 'occupation', 60)
+        && isOptionalText(data, 'education', 60)
+        && isOptionalText(data, 'religion', 40)
+        && isOptionalHeight(data)
+        && isOptionalText(data, 'smoking', 30)
+        && isOptionalText(data, 'drinking', 30)
+        && isOptionalText(data, 'pets', 30)
+        && isOptionalText(data, 'kids', 40)
+        && isOptionalText(data, 'zodiac', 24)
+        && isOptionalSpokenLanguages(data)
+        && isOptionalText(data, 'motherTongue', 40)
+        && isOptionalText(data, 'promptQuestion', 100)
+        && isOptionalText(data, 'promptAnswer', 220)
         && data.updatedAt is timestamp;
     }
 
@@ -339,20 +372,20 @@ service cloud.firestore {
       allow update: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
-        && isValidPublicProfile(incoming())
-        && incoming().userId == existing().userId
-        && incoming().verified == existing().verified
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.verified == resource.data.verified
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'age', 'city', 'country', 'continent',
           'bio', 'intention', 'language', 'photoUrl', 'photos',
           'interests', 'dailyStatus', 'dailyStatusMood', 'isPublic',
           'gender', 'interestedIn', 'occupation', 'education', 'religion', 'heightCm',
           'smoking', 'drinking', 'pets', 'kids', 'zodiac',
-          'spokenLanguages', 'promptQuestion', 'promptAnswer',
+          'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
           'updatedAt'
-        ]);
+        ])
+        && isValidPublicProfileUpdate(request.resource.data);
       allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
     }
 

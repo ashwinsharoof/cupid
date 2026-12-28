@@ -1,0 +1,6 @@
+{
+  "name": "Cupid",
+  "description": "International dating and nearby discovery app with an interactive radar map, daily status updates, cross-language chat translation, and promotional INR pricing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

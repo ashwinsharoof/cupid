@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public discovery-safe user profile with no email or billing PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "age": { "type": "integer" },
+        "city": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "continent": {
+          "type": "string",
+          "enum": ["Asia", "Europe", "North America", "South America", "Africa", "Oceania"]
+        },
+        "bio": { "type": "string", "maxLength": 320 },
+        "intention": {
+          "type": "string",
+          "enum": ["Long-term relationship", "Cultural exchange", "Local friends & dating", "Open to anything"]
+        },
+        "language": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "verified": { "type": "boolean" },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "interests": { "type": "array" },
+        "dailyStatus": { "type": "string", "maxLength": 100 },
+        "dailyStatusMood": { "type": "string", "maxLength": 24 },
+        "isPublic": { "type": "boolean" },
+        "gender": { "type": "string", "maxLength": 32 },
+        "interestedIn": { "type": "string", "enum": ["Male", "Female", "Everyone"] },
+        "occupation": { "type": "string", "maxLength": 60 },
+        "education": { "type": "string", "maxLength": 60 },
+        "religion": { "type": "string", "maxLength": 40 },
+        "heightCm": { "type": "integer" },
+        "smoking": { "type": "string", "maxLength": 30 },
+        "drinking": { "type": "string", "maxLength": 30 },
+        "pets": { "type": "string", "maxLength": 30 },
+        "kids": { "type": "string", "maxLength": 40 },
+        "zodiac": { "type": "string", "maxLength": 24 },
+        "spokenLanguages": { "type": "array" },
+        "promptQuestion": { "type": "string", "maxLength": 100 },
+        "promptAnswer": { "type": "string", "maxLength": 220 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "age", "city", "country", "continent", "bio", "intention", "language", "verified", "photoUrl", "interests", "dailyStatus", "dailyStatusMood", "isPublic", "createdAt", "updatedAt"]
+    },
+    "PrivateAccount": {
+      "title": "PrivateAccount",
+      "description": "Owner-only account state containing email, entitlements, balances, and first-purchase eligibility.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "preferredLanguage": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "firstPurchaseUsed": { "type": "boolean" },
+        "likesRemaining": { "type": "integer" },
+        "boostsRemaining": { "type": "integer" },
+        "revealsRemaining": { "type": "integer" },
+        "goldTier": {
+          "type": "string",
+          "enum": ["free", "weekly_199", "weekly_299", "weekly_499", "weekly_599", "monthly_999"]
+        },
+        "goldExpiresAt": { "type": "string", "maxLength": 40 },
+        "worldwidePassActive": { "type": "boolean" },
+        "boostActiveUntil": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "preferredLanguage", "firstPurchaseUsed", "likesRemaining", "boostsRemaining", "revealsRemaining", "goldTier", "goldExpiresAt", "worldwidePassActive", "boostActiveUntil", "createdAt", "updatedAt"]
+    },
+    "DailyStatus": {
+      "title": "DailyStatus",
+      "description": "Active daily status update displayed in the discovery strip and radar pins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "statusText": { "type": "string", "maxLength": 100 },
+        "mood": { "type": "string", "maxLength": 24 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "city", "statusText", "mood", "photoUrl", "isActive", "updatedAt"]
+    },
+    "Swipe": {
+      "title": "Swipe",
+      "description": "Immutable like or pass decision made by a user.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "enum": ["like", "pass"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "action", "createdAt"]
+    },
+    "RevealedLike": {
+      "title": "RevealedLike",
+      "description": "Tracks an admirer card unlocked with 1 Reveal credit or Cupid Gold.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetProfileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "targetProfileId", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Mutual connection enabling chat and translation.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "partnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "partnerCity": { "type": "string", "maxLength": 60 },
+        "partnerCountry": { "type": "string", "maxLength": 60 },
+        "partnerLanguage": { "type": "string", "maxLength": 32 },
+        "partnerPhotoUrl": { "type": "string", "maxLength": 600 },
+        "lastMessage": { "type": "string", "maxLength": 300 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "participants", "partnerId", "partnerName", "partnerCity", "partnerCountry", "partnerLanguage", "partnerPhotoUrl", "lastMessage", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message stored inside a match conversation with optional translated text.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["me", "partner"] },
+        "originalText": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "originalLang": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "translatedText": { "type": "string", "maxLength": 800 },
+        "translatedLang": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "senderRole", "originalText", "originalLang", "translatedText", "translatedLang", "createdAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Immutable receipt record for simulated INR checkouts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["gold", "pass", "addon"] },
+        "basePriceInr": { "type": "integer" },
+        "discountInr": { "type": "integer" },
+        "finalPriceInr": { "type": "integer" },
+        "firstPurchaseApplied": { "type": "boolean" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "paymentProvider": { "type": "string", "enum": ["razorpay", "razorpay_sandbox"] },
+        "paymentRef": { "type": "string", "maxLength": 80 },
+        "orderRef": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemId", "itemLabel", "category", "basePriceInr", "discountInr", "finalPriceInr", "firstPurchaseApplied", "createdAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Owner-only identity verification submission metadata (no raw passport/selfie image blobs stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "documentType": { "type": "string", "enum": ["passport"] },
+        "selfieSubmitted": { "type": "boolean" },
+        "passportSubmitted": { "type": "boolean" },
+        "selfieFileName": { "type": "string", "maxLength": 120 },
+        "passportFileName": { "type": "string", "maxLength": 120 },
+        "passportLast4": { "type": "string", "maxLength": 4 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "status", "documentType", "selfieSubmitted", "passportSubmitted", "selfieFileName", "passportFileName", "passportLast4", "submittedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Discovery-safe public profiles with zero PII."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateAccount" },
+      "description": "Owner-only email, balances, subscription tier, and discount state."
+    },
+    "/daily_statuses/{userId}": {
+      "schema": { "$ref": "#/entities/DailyStatus" },
+      "description": "Active daily status notes for discovery strip and radar pins."
+    },
+    "/swipes/{swipeId}": {
+      "schema": { "$ref": "#/entities/Swipe" },
+      "description": "Immutable swipe history keyed as fromUid_toUid."
+    },
+    "/revealed_likes/{revealId}": {
+      "schema": { "$ref": "#/entities/RevealedLike" },
+      "description": "Unlocked admirer records keyed as ownerUid_targetProfileId."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Matched pairs authorized via participants array."
+    },
+    "/matches/{matchId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Subcollection of chat messages gated by parent match participants."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Owner-only immutable INR purchase receipts."
+    },
+    "/verification_requests/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Owner-only identity verification submission metadata for selfie and passport checks."
+    }
+  }
+}

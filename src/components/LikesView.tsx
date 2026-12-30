@@ -1,12 +1,13 @@
 import { Eye, Heart, Lock, ShieldCheck } from 'lucide-react';
-import { computePrice, formatDistance, formatInr } from '../data/catalog';
-import type { DiscoveryProfile, PrivateAccountDoc } from '../types';
+import { computePrice, formatDistance, formatMoney } from '../data/catalog';
+import type { CurrencyCode, DiscoveryProfile, PrivateAccountDoc } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
 
 interface LikesViewProps {
   profiles: DiscoveryProfile[];
   revealedIds: string[];
   privateAccount: PrivateAccountDoc;
+  currency: CurrencyCode;
   onReveal: (profile: DiscoveryProfile) => void;
   onLike: (profile: DiscoveryProfile) => void;
   onOpenStore: (focusProductId?: string) => void;
@@ -16,14 +17,15 @@ export function LikesView({
   profiles,
   revealedIds,
   privateAccount,
+  currency,
   onReveal,
   onLike,
   onOpenStore,
 }: LikesViewProps) {
   const admirers = profiles.filter((p) => p.likedYou);
   const allUnlocked = privateAccount.goldTier !== 'free';
-  const revealPrice = computePrice(99, !privateAccount.firstPurchaseUsed);
-  const goldWeeklyPrice = computePrice(199, !privateAccount.firstPurchaseUsed);
+  const revealPrice = computePrice(currency === 'USD' ? 2 : 99, !privateAccount.firstPurchaseUsed);
+  const goldWeeklyPrice = computePrice(currency === 'USD' ? 10 : 199, !privateAccount.firstPurchaseUsed);
 
   return (
     <div className="space-y-6">
@@ -33,7 +35,7 @@ export function LikesView({
             Likes &amp; reveals
           </h2>
           <p className="text-sm text-[#a199b5] tabular-nums">
-            {admirers.length} people already liked you · {allUnlocked ? 'All unlocked with Gold' : `${privateAccount.revealsRemaining} reveal credits available`}
+            {admirers.length} people already liked you · {allUnlocked ? 'All unlocked with Plus' : `${privateAccount.revealsRemaining} reveal credits available`}
           </p>
         </div>
 
@@ -43,7 +45,7 @@ export function LikesView({
             onClick={() => onOpenStore('gold_weekly_199')}
             className="rose-violet-gradient min-h-[44px] px-4 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 tabular-nums"
           >
-            Unlock all from {formatInr(goldWeeklyPrice.final)}/wk
+            Unlock all from {formatMoney(goldWeeklyPrice.final, currency)}/wk
           </button>
         )}
       </div>
@@ -128,7 +130,7 @@ export function LikesView({
                       <span>
                         {privateAccount.revealsRemaining > 0
                           ? 'Reveal (1 credit)'
-                          : `Reveal · ${formatInr(revealPrice.final)}`}
+                          : `Reveal · ${formatMoney(revealPrice.final, currency)}`}
                       </span>
                     </button>
                   )}

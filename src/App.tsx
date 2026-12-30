@@ -3,6 +3,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -23,20 +24,27 @@ import {
   Crown,
   Heart,
   MessageCircle,
+  ShieldCheck,
+  Timer,
   User as UserIcon,
   Zap,
 } from 'lucide-react';
+import { AdminPage } from './components/AdminPage';
 import { AuthLanding } from './components/AuthLanding';
 import { AvatarPortrait } from './components/AvatarPortrait';
+import { BlindChatView } from './components/BlindChatView';
 import { ChatView } from './components/ChatView';
 import { CheckoutModal, type PaymentConfirmation } from './components/CheckoutModal';
 import { DiscoverView } from './components/DiscoverView';
 import { EditProfileModal, type EditProfilePayload } from './components/EditProfileModal';
 import { LikesView } from './components/LikesView';
+import { LivePlanModal } from './components/LivePlanModal';
 import { MatchOverlay } from './components/MatchOverlay';
 import { OnboardingModal, type OnboardingPayload } from './components/OnboardingModal';
 import { ProfileView } from './components/ProfileView';
 import { RadarMapView } from './components/RadarMapView';
+import { ReportUserModal, type ReportTarget } from './components/ReportUserModal';
+import { SafetyCheckInModal } from './components/SafetyCheckInModal';
 import { StatusComposerModal } from './components/StatusComposerModal';
 import { StoreView } from './components/StoreView';
 import {
@@ -45,11 +53,14 @@ import {
 } from './components/VerificationModal';
 import {
   ADDON_PRODUCTS,
+  CURATED_LIVE_PLANS,
   CURATED_PROFILES,
   FLAGSHIP_PLANS,
   WEEKLY_GOLD_OFFERS,
   computePrice,
-  formatInr,
+  formatMoney,
+  getProductBasePrice,
+  resolveCurrencyForCountry,
 } from './data/catalog';
 import {
   OperationType,
@@ -59,21 +70,31 @@ import {
   handleFirestoreError,
 } from './firebase';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import { encodeGameMessage, summarizeGamePayload } from './lib/minigames';
 import { sendAppNotification } from './lib/notifications';
 import {
   LIMITS,
   matchesInterestedIn,
   type AppView,
   type ChatMessageDoc,
+  type CulturalContextResult,
   type DailyStatusDoc,
   type DiscoveryProfile,
+  type GameCardPayload,
+  type LivePlanCategory,
+  type LivePlanDoc,
   type MatchDoc,
+  type MiniGameType,
   type PrivateAccountDoc,
   type PublicProfileDoc,
   type PurchaseDoc,
+  type ReportReason,
+  type SafetyCheckInDoc,
   type StoreProduct,
   type VerificationRequestDoc,
 } from './types';
+
+const ADMIN_EMAIL = 'ashwinsharoof01@gmail.com';
 
 function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 120);
@@ -113,10 +134,21 @@ export default function App() {
   const [verificationSubmitting, setVerificationSubmitting] = useState(false);
   const [verificationRequest, setVerificationRequest] =
     useState<VerificationRequestDoc | null>(null);
-  const [selectedWeeklyId, setSelectedWeeklyId] = useState<string>(WEEKLY_GOLD_OFFERS[0].id);
+  const [livePlans, setLivePlans] = useState<LivePlanDoc[]>(CURATED_LIVE_PLANS);
+  const [livePlanModalOpen, setLivePlanModalOpen] = useState(false);
+  const [livePlanSaving, setLivePlanSaving] = useState(false);
+  const [safetyCheckIn, setSafetyCheckIn] = useState<SafetyCheckInDoc | null>(null);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false);
+  const [safetySaving, setSafetySaving] = useState(false);
+  const [safetyDefaultMatchName, setSafetyDefaultMatchName] = useState('');
   const [checkoutProduct, setCheckoutProduct] = useState<StoreProduct | null>(null);
   const [checkoutProcessing, setCheckoutProcessing] = useState(false);
   const [matchBanner, setMatchBanner] = useState<{ partner: DiscoveryProfile; matchId: string } | null>(null);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.location.pathname === '/admin',
+  );
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportSubmitting, setReportSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const isOnline = useOnlineStatus();
   const inFlightLikesRef = useRef<Set<string>>(new Set());
@@ -142,6 +174,28 @@ export default function App() {
     }, 3200);
   }, []);
 
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(window.location.pathname === '/admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToAdmin = useCallback(() => {
+    if (window.location.pathname !== '/admin') {
+      window.history.pushState({}, '', '/admin');
+    }
+    setIsAdminRoute(true);
+  }, []);
+
+  const exitAdmin = useCallback(() => {
+    if (window.location.pathname === '/admin') {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+  }, []);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -159,6 +213,8 @@ export default function App() {
         setStatuses([]);
         setCommunityProfiles([]);
         setVerificationRequest(null);
+        setLivePlans(CURATED_LIVE_PLANS);
+        setSafetyCheckIn(null);
         matchesHydratedRef.current = false;
         prevMatchMessagesRef.current = {};
       }
@@ -195,6 +251,8 @@ export default function App() {
             communitySnap,
             purchasesSnap,
             verificationSnap,
+            livePlansSnap,
+            safetySnap,
           ] = await Promise.all([
             getDocs(query(collection(db, 'swipes'), where('fromUid', '==', uid), limit(100))),
             getDocs(query(collection(db, 'revealed_likes'), where('ownerUid', '==', uid), limit(50))),
@@ -202,6 +260,8 @@ export default function App() {
             getDocs(query(collection(db, 'users_public'), where('isPublic', '==', true), limit(20))),
             getDocs(query(collection(db, 'purchases'), where('userId', '==', uid), limit(50))),
             getDoc(doc(db, 'verification_requests', uid)),
+            getDocs(query(collection(db, 'live_plans'), where('isActive', '==', true), limit(25))),
+            getDoc(doc(db, 'safety_checkins', uid)),
           ]);
 
           if (cancelled) return;
@@ -211,6 +271,26 @@ export default function App() {
           } else {
             setVerificationRequest(null);
           }
+
+          if (safetySnap.exists()) {
+            setSafetyCheckIn(safetySnap.data() as SafetyCheckInDoc);
+          } else {
+            setSafetyCheckIn(null);
+          }
+
+          const remotePlans: LivePlanDoc[] = [];
+          livePlansSnap.forEach((d) => {
+            const p = d.data() as LivePlanDoc;
+            if (p.isActive) remotePlans.push(p);
+          });
+          const mergedPlanMap = new Map<string, LivePlanDoc>();
+          for (const plan of CURATED_LIVE_PLANS) {
+            mergedPlanMap.set(plan.userId, plan);
+          }
+          for (const plan of remotePlans) {
+            mergedPlanMap.set(plan.userId, plan);
+          }
+          setLivePlans(Array.from(mergedPlanMap.values()));
 
           const swipeMap: Record<string, 'like' | 'pass' | 'superlike'> = {};
           swipesSnap.forEach((d) => {
@@ -266,6 +346,16 @@ export default function App() {
               motherTongue: data.motherTongue,
               promptQuestion: data.promptQuestion,
               promptAnswer: data.promptAnswer,
+              timeZone: data.timeZone,
+              namePronunciation: data.namePronunciation,
+              voiceIntroData: data.voiceIntroData,
+              voiceIntroDuration: data.voiceIntroDuration,
+              travelCity: data.travelCity,
+              travelCountry: data.travelCountry,
+              travelContinent: data.travelContinent,
+              travelStartDate: data.travelStartDate,
+              travelEndDate: data.travelEndDate,
+              fastResponder: data.fastResponder,
               radarAngle: Math.abs(data.displayName.charCodeAt(0) * 19) % 360,
               radarRadius: 0.38,
               isRealUser: true,
@@ -387,14 +477,16 @@ export default function App() {
     [],
   );
 
+  const currency = useMemo(
+    () => resolveCurrencyForCountry(publicProfile?.country),
+    [publicProfile?.country],
+  );
+
   const handleOpenStore = useCallback(
     (focusProductId?: string) => {
       if (focusProductId) {
         const target = allStoreProducts.find((p) => p.id === focusProductId);
         if (target) {
-          if (target.id.startsWith('gold_weekly_')) {
-            setSelectedWeeklyId(target.id);
-          }
           setCheckoutProduct(target);
           return;
         }
@@ -962,26 +1054,40 @@ export default function App() {
           throw new Error('Account record not found.');
         }
         const serverPriv = privSnap.data() as PrivateAccountDoc;
+        const getRank = (tier: PrivateAccountDoc['goldTier']) => {
+          if (tier === 'yearly_7999') return 3;
+          if (tier === 'monthly_699' || tier === 'monthly_999') return 2;
+          if (tier !== 'free') return 1;
+          return 0;
+        };
         if (
-          serverPriv.goldTier === 'monthly_999' &&
           product.goldTier &&
-          product.goldTier !== 'monthly_999'
+          getRank(product.goldTier) < getRank(serverPriv.goldTier)
         ) {
           throw new Error(
-            'Monthly Gold is already active. Downgrading to a weekly plan is not allowed.',
+            'A higher Cupid Plus plan is already active. Downgrading to a shorter plan is not allowed.',
           );
         }
         const eligible = !serverPriv.firstPurchaseUsed;
-        const price = computePrice(product.basePriceInr, eligible);
+        const inrPrice = computePrice(product.basePriceInr, eligible);
+        const displayPrice = computePrice(
+          getProductBasePrice(product, currency),
+          eligible,
+        );
 
         const nextLikes = serverPriv.likesRemaining + (product.likesGrant || 0);
         const nextBoosts = serverPriv.boostsRemaining + (product.boostsGrant || 0);
         const nextReveals = serverPriv.revealsRemaining + (product.revealsGrant || 0);
         const nextGoldTier = product.goldTier || serverPriv.goldTier;
+        const durationDays =
+          product.goldTier === 'yearly_7999'
+            ? 365
+            : product.goldTier === 'monthly_699' ||
+                product.goldTier === 'monthly_999'
+              ? 30
+              : 7;
         const nextGoldExpires = product.goldTier
-          ? new Date(
-              Date.now() + (product.goldTier === 'monthly_999' ? 30 : 7) * 86400000,
-            ).toISOString()
+          ? new Date(Date.now() + durationDays * 86400000).toISOString()
           : serverPriv.goldExpiresAt;
         const nextWorldwide =
           serverPriv.worldwidePassActive || Boolean(product.grantsWorldwidePass);
@@ -991,9 +1097,13 @@ export default function App() {
           itemId: sanitizeId(product.id),
           itemLabel: product.label,
           category: product.category,
-          basePriceInr: price.base,
-          discountInr: price.discount,
-          finalPriceInr: price.final,
+          basePriceInr: inrPrice.base,
+          discountInr: inrPrice.discount,
+          finalPriceInr: inrPrice.final,
+          currency,
+          baseAmount: displayPrice.base,
+          discountAmount: displayPrice.discount,
+          finalAmount: displayPrice.final,
           firstPurchaseApplied: eligible,
           paymentMethod: meta.paymentMethod.slice(0, 40),
           paymentProvider: meta.paymentProvider,
@@ -1018,7 +1128,7 @@ export default function App() {
 
         return {
           purchaseDoc,
-          price,
+          price: displayPrice,
           nextLikes,
           nextBoosts,
           nextReveals,
@@ -1043,7 +1153,7 @@ export default function App() {
           : prev,
       );
       setPurchases((prev) => [{ id: purchaseRef.id, ...result.purchaseDoc }, ...prev]);
-      showToast(`Unlocked ${product.label} (${formatInr(result.price.final)})`);
+      showToast(`Unlocked ${product.label} (${formatMoney(result.price.final, currency)})`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, failingPath);
       throw err;
@@ -1138,6 +1248,17 @@ export default function App() {
       motherTongue: sanitizedMotherTongue,
       promptQuestion: sanitizedPromptQuestion,
       promptAnswer: sanitizedPromptAnswer,
+      timeZone: (payload.timeZone || '').trim().slice(0, LIMITS.timeZoneMax),
+      namePronunciation: (payload.namePronunciation || '').trim().slice(0, LIMITS.pronunciationMax),
+      voiceIntroData: (payload.voiceIntroData || '').slice(0, LIMITS.voiceIntroMax),
+      voiceIntroDuration: payload.voiceIntroData
+        ? Math.min(LIMITS.voiceDurationMax, Math.max(0, Math.round(Number(payload.voiceIntroDuration) || 0)))
+        : 0,
+      travelCity: (payload.travelCity || '').trim().slice(0, LIMITS.cityMax),
+      travelCountry: (payload.travelCountry || '').trim().slice(0, LIMITS.countryMax),
+      travelContinent: (payload.travelCity || '').trim() ? payload.travelContinent : '',
+      travelStartDate: (payload.travelCity || '').trim() ? (payload.travelStartDate || '').slice(0, 10) : '',
+      travelEndDate: (payload.travelCity || '').trim() ? (payload.travelEndDate || '').slice(0, 10) : '',
     };
 
     const existingRecord = publicProfile as unknown as Record<string, unknown>;
@@ -1203,6 +1324,15 @@ export default function App() {
       motherTongue: string;
       promptQuestion: string;
       promptAnswer: string;
+      timeZone: string;
+      namePronunciation: string;
+      voiceIntroData: string;
+      voiceIntroDuration: number;
+      travelCity: string;
+      travelCountry: string;
+      travelContinent: PublicProfileDoc['travelContinent'];
+      travelStartDate: string;
+      travelEndDate: string;
     };
 
     try {
@@ -1394,27 +1524,87 @@ export default function App() {
   const handleSubmitVerification = async (submission: VerificationSubmission) => {
     if (!user) return;
     setVerificationSubmitting(true);
-    const reqDoc: VerificationRequestDoc = {
+    const ai = submission.aiResult;
+    const isAdminCaller =
+      user.email?.toLowerCase() === ADMIN_EMAIL && user.emailVerified;
+    const baseReq: VerificationRequestDoc = {
       userId: user.uid,
       status: 'pending',
       documentType: 'passport',
       selfieSubmitted: true,
       passportSubmitted: true,
-      selfieFileName: submission.selfieFileName,
-      passportFileName: submission.passportFileName,
-      passportLast4: submission.passportLast4,
+      selfieFileName: submission.selfieFileName.slice(0, 120),
+      passportFileName: submission.passportFileName.slice(0, 120),
+      passportLast4: submission.passportLast4.slice(0, 4),
+      aiStatus: ai.status,
+      aiConfidence: Math.max(0, Math.min(100, Math.round(ai.confidence || 0))),
+      aiSummary: (ai.summary || '').slice(0, 400),
+      aiPassportValid: Boolean(ai.passportValid),
+      aiSelfieValid: Boolean(ai.selfieValid),
+      aiFaceMatch: Boolean(ai.faceMatch),
+      aiDetailsMatch: Boolean(ai.detailsMatch),
+      aiExtractedName: (ai.extractedName || '').slice(0, 80),
+      aiExtractedCountry: (ai.extractedCountry || '').slice(0, 60),
+      aiExtractedAge: (ai.extractedAge || '').slice(0, 20),
       submittedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'verification_requests', user.uid), reqDoc);
-      setVerificationRequest(reqDoc);
-      setVerificationOpen(false);
-      showToast('Verification submitted — now under review');
+      await setDoc(doc(db, 'verification_requests', user.uid), baseReq);
+      let finalStatus: VerificationRequestDoc['status'] = 'pending';
+      if (isAdminCaller && ai.status === 'verified') {
+        await updateDoc(doc(db, 'verification_requests', user.uid), {
+          status: 'verified',
+          updatedAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'users_public', user.uid), {
+          verified: true,
+          updatedAt: serverTimestamp(),
+        });
+        setPublicProfile((prev) => (prev ? { ...prev, verified: true } : prev));
+        finalStatus = 'verified';
+      }
+      setVerificationRequest({ ...baseReq, status: finalStatus });
+      showToast(
+        finalStatus === 'verified'
+          ? 'Identity verified — badge activated'
+          : ai.status === 'verified'
+            ? 'AI checks passed — sent for admin approval'
+            : ai.status === 'rejected'
+              ? 'Verification saved — please review the feedback'
+              : 'Verification submitted for review',
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `verification_requests/${user.uid}`);
     } finally {
       setVerificationSubmitting(false);
+    }
+  };
+
+  const handleSubmitReport = async (payload: { reason: ReportReason; comment: string }) => {
+    if (!user || !publicProfile || !reportTarget) return;
+    if (reportTarget.userId === user.uid) {
+      throw new Error('You cannot report your own profile.');
+    }
+    setReportSubmitting(true);
+    try {
+      await addDoc(collection(db, 'reports'), {
+        reporterUid: user.uid,
+        reporterName: publicProfile.displayName.slice(0, 60),
+        reportedUid: reportTarget.userId,
+        reportedName: reportTarget.displayName.slice(0, 60),
+        reason: payload.reason,
+        comment: payload.comment.slice(0, LIMITS.reportCommentMax),
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Report submitted for ${reportTarget.displayName}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'reports');
+      throw new Error('Could not submit report right now. Please try again.');
+    } finally {
+      setReportSubmitting(false);
     }
   };
 
@@ -1540,6 +1730,270 @@ export default function App() {
     return data.suggestions || [];
   };
 
+  const handleSaveLivePlan = async (payload: {
+    title: string;
+    spot: string;
+    category: LivePlanCategory;
+    hoursValid: number;
+    startsInLabel: string;
+  }) => {
+    if (!user || !publicProfile) return;
+    setLivePlanSaving(true);
+    const expiresAt = new Date(Date.now() + payload.hoursValid * 3600000).toISOString();
+    const angle = Math.abs(publicProfile.displayName.charCodeAt(0) * 23) % 360;
+    const planDoc: LivePlanDoc = {
+      userId: user.uid,
+      displayName: publicProfile.displayName.slice(0, LIMITS.displayNameMax),
+      city: publicProfile.city.slice(0, LIMITS.cityMax),
+      country: publicProfile.country.slice(0, LIMITS.countryMax),
+      title: payload.title.trim().slice(0, LIMITS.planTitleMax),
+      spot: payload.spot.trim().slice(0, LIMITS.planSpotMax),
+      category: payload.category,
+      startsInLabel: payload.startsInLabel.slice(0, 40),
+      expiresAt,
+      photoUrl: (publicProfile.photoUrl || '').slice(0, 200000),
+      radarAngle: angle,
+      radarRadius: 34,
+      isActive: true,
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'live_plans', user.uid), planDoc);
+      setLivePlans((prev) => [
+        planDoc,
+        ...prev.filter((p) => p.userId !== user.uid),
+      ]);
+      setLivePlanModalOpen(false);
+      showToast('Live plan pinned on the Radar');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `live_plans/${user.uid}`);
+    } finally {
+      setLivePlanSaving(false);
+    }
+  };
+
+  const handleClearLivePlan = async () => {
+    if (!user) return;
+    setLivePlanSaving(true);
+    try {
+      await deleteDoc(doc(db, 'live_plans', user.uid));
+      setLivePlans((prev) => prev.filter((p) => p.userId !== user.uid));
+      setLivePlanModalOpen(false);
+      showToast('Live plan removed');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `live_plans/${user.uid}`);
+    } finally {
+      setLivePlanSaving(false);
+    }
+  };
+
+  const handleSaveSafetyCheckIn = async (payload: {
+    matchName: string;
+    location: string;
+    contactName: string;
+    contactPhone: string;
+    minutes: number;
+  }) => {
+    if (!user) return;
+    setSafetySaving(true);
+    const checkInAt = new Date(Date.now() + payload.minutes * 60000).toISOString();
+    const docData: SafetyCheckInDoc = {
+      userId: user.uid,
+      matchName: payload.matchName.trim().slice(0, 60),
+      location: payload.location.trim().slice(0, LIMITS.safetyLocationMax),
+      contactName: payload.contactName.trim().slice(0, 60),
+      contactPhone: payload.contactPhone.trim().slice(0, LIMITS.safetyPhoneMax),
+      checkInAt,
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'safety_checkins', user.uid), docData);
+      setSafetyCheckIn(docData);
+      showToast('Date safety check-in timer started');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `safety_checkins/${user.uid}`);
+    } finally {
+      setSafetySaving(false);
+    }
+  };
+
+  const handleMarkSafe = async () => {
+    if (!user || !safetyCheckIn) return;
+    setSafetySaving(true);
+    try {
+      await updateDoc(doc(db, 'safety_checkins', user.uid), {
+        status: 'safe',
+        updatedAt: serverTimestamp(),
+      });
+      setSafetyCheckIn({ ...safetyCheckIn, status: 'safe' });
+      showToast("Glad you're safe — check-in marked complete");
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `safety_checkins/${user.uid}`);
+    } finally {
+      setSafetySaving(false);
+    }
+  };
+
+  const handleClearSafetyCheckIn = async () => {
+    if (!user) return;
+    setSafetySaving(true);
+    try {
+      await deleteDoc(doc(db, 'safety_checkins', user.uid));
+      setSafetyCheckIn(null);
+      setSafetyModalOpen(false);
+      showToast('Safety check-in cleared');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `safety_checkins/${user.uid}`);
+    } finally {
+      setSafetySaving(false);
+    }
+  };
+
+  const handleUnmatch = async (match: MatchDoc) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'matches', match.matchId));
+      setMatches((prev) => {
+        const remaining = prev.filter((m) => m.matchId !== match.matchId);
+        setActiveMatchId((curr) =>
+          curr === match.matchId ? remaining[0]?.matchId || null : curr,
+        );
+        return remaining;
+      });
+      showToast(`Unmatched ${match.partnerName}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `matches/${match.matchId}`);
+      throw err;
+    }
+  };
+
+  const handleFetchCulturalContext = async (
+    match: MatchDoc,
+    msg: ChatMessageDoc,
+  ): Promise<CulturalContextResult> => {
+    const resp = await fetch('/api/cultural-context', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: msg.translatedText || msg.originalText,
+        sourceLanguage: msg.originalLang,
+        partnerCountry: match.partnerCountry,
+        userLanguage: privateAccount?.preferredLanguage || 'English',
+      }),
+    });
+    const data = (await resp.json()) as CulturalContextResult & { error?: string };
+    if (!resp.ok || !data.nuance) {
+      throw new Error(data.error || 'Could not load cultural context note.');
+    }
+    return {
+      tone: data.tone,
+      nuance: data.nuance,
+      literalMeaning: data.literalMeaning,
+      replyTip: data.replyTip,
+    };
+  };
+
+  const handleFetchGamePrompt = async (
+    match: MatchDoc,
+    gameType: MiniGameType,
+  ): Promise<GameCardPayload> => {
+    const partner = allProfiles.find((p) => p.id === match.partnerId);
+    const resp = await fetch('/api/minigame-prompt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameType,
+        partnerName: match.partnerName,
+        partnerCity: match.partnerCity,
+        partnerCountry: match.partnerCountry,
+        partnerInterests: partner?.interests || [],
+        targetLanguage: privateAccount?.preferredLanguage || 'English',
+      }),
+    });
+    const data = (await resp.json()) as GameCardPayload & { error?: string };
+    if (!resp.ok || !data.title) {
+      throw new Error(data.error || 'Could not generate a mini-game prompt.');
+    }
+    return { ...data, type: gameType, city: match.partnerCity };
+  };
+
+  const handleSendGameMessage = async (match: MatchDoc, payload: GameCardPayload) => {
+    if (!user || !privateAccount) return;
+    setSendingMessage(true);
+    const encoded = encodeGameMessage(payload);
+    const summary = summarizeGamePayload(payload).slice(0, 290);
+    try {
+      await addDoc(collection(db, 'matches', match.matchId, 'messages'), {
+        authorUid: user.uid,
+        senderRole: 'me',
+        originalText: encoded,
+        originalLang: privateAccount.preferredLanguage,
+        translatedText: '',
+        translatedLang: '',
+        createdAt: serverTimestamp(),
+      });
+      prevMatchMessagesRef.current[match.matchId] = summary;
+      await updateDoc(doc(db, 'matches', match.matchId), {
+        lastMessage: summary,
+        lastMessageAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `matches/${match.matchId}/messages`);
+      throw err;
+    } finally {
+      setSendingMessage(false);
+    }
+  };
+
+  const handleMutualSpeedMatch = useCallback(
+    async (partner: {
+      partnerId: string;
+      partnerName: string;
+      partnerCity: string;
+      partnerCountry: string;
+      partnerLanguage: string;
+      partnerPhotoUrl: string;
+    }) => {
+      if (!user) return;
+      const pair = [user.uid, partner.partnerId].sort() as [string, string];
+      const matchId = sanitizeId(`${pair[0]}_${pair[1]}`);
+      const matchRef = doc(db, 'matches', matchId);
+      const safePhoto =
+        partner.partnerPhotoUrl &&
+        partner.partnerPhotoUrl.length <= 600 &&
+        !partner.partnerPhotoUrl.startsWith('data:')
+          ? partner.partnerPhotoUrl
+          : '';
+      try {
+        const snap = await getDoc(matchRef);
+        if (!snap.exists()) {
+          await setDoc(matchRef, {
+            matchId,
+            participants: pair,
+            partnerId: partner.partnerId,
+            partnerName: partner.partnerName.slice(0, 60),
+            partnerCity: partner.partnerCity.slice(0, 60),
+            partnerCountry: partner.partnerCountry.slice(0, 60),
+            partnerLanguage: (partner.partnerLanguage || 'English').slice(0, 32),
+            partnerPhotoUrl: safePhoto,
+            lastMessage: 'Matched from Blind Speed Chat!',
+            lastMessageAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        setActiveMatchId(matchId);
+        setActiveView('chat');
+        showToast(`Matched with ${partner.partnerName}!`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `matches/${matchId}`);
+      }
+    },
+    [user, showToast],
+  );
+
   const handleResetPasses = async () => {
     if (!user) return;
     const passedProfileIds = Object.entries(swipedIds)
@@ -1569,7 +2023,7 @@ export default function App() {
     showToast('Passed profiles restored for browsing');
   };
 
-  if (!authReady || (user && profileLoading)) {
+  if (!authReady || (!isAdminRoute && user && profileLoading)) {
     return (
       <div className="min-h-screen cupid-canvas flex items-center justify-center">
         <div className="text-center space-y-3">
@@ -1577,6 +2031,16 @@ export default function App() {
           <p className="text-xs text-[#a199b5]">Loading your profile…</p>
         </div>
       </div>
+    );
+  }
+
+  if (isAdminRoute) {
+    return (
+      <AdminPage
+        authUser={user}
+        onSignInGoogle={handleGoogleSignIn}
+        onExitAdmin={exitAdmin}
+      />
     );
   }
 
@@ -1604,11 +2068,13 @@ export default function App() {
 
   const navItems: Array<{ id: AppView; label: string; icon: typeof Compass }> = [
     { id: 'discover', label: 'Discover', icon: Compass },
+    { id: 'blind', label: 'Speed', icon: Timer },
     { id: 'likes', label: 'Likes', icon: Heart },
     { id: 'chat', label: 'Chat', icon: MessageCircle },
     { id: 'store', label: 'Plus', icon: Crown },
   ];
 
+  const myLivePlan = livePlans.find((p) => p.userId === user.uid) || null;
   const firstOfferDiscountActive = !privateAccount.firstPurchaseUsed;
 
   return (
@@ -1673,6 +2139,16 @@ export default function App() {
               <UserIcon className="w-5 h-5 shrink-0" />
               <span>Profile</span>
             </button>
+            {user.email?.toLowerCase() === ADMIN_EMAIL && (
+              <button
+                type="button"
+                onClick={navigateToAdmin}
+                className="w-full min-h-[46px] px-3.5 rounded-2xl flex items-center gap-3 text-sm font-medium transition-colors whitespace-nowrap text-emerald-300/90 hover:text-emerald-200 hover:bg-emerald-500/10"
+              >
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+                <span>Admin</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -1685,7 +2161,9 @@ export default function App() {
             >
               <p className="text-xs font-semibold text-white">50% off first purchase</p>
               <p className="text-[11px] text-rose-100/80 tabular-nums">
-                Weekly Gold from ₹100 · Pass ₹500
+                {currency === 'USD'
+                  ? 'Plus from $5/wk · Monthly $15'
+                  : 'Plus from ₹100/wk · Monthly ₹350'}
               </p>
             </button>
           )}
@@ -1741,6 +2219,17 @@ export default function App() {
           Cupid
         </span>
         <div className="flex items-center gap-2 shrink-0">
+          {user.email?.toLowerCase() === ADMIN_EMAIL && (
+            <button
+              type="button"
+              onClick={navigateToAdmin}
+              aria-label="Open admin console"
+              className="min-h-[36px] px-2.5 rounded-xl bg-emerald-500/15 text-[11px] font-medium text-emerald-200 inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveView('store')}
@@ -1751,7 +2240,7 @@ export default function App() {
               {firstOfferDiscountActive
                 ? '50% off'
                 : privateAccount.goldTier !== 'free'
-                  ? 'Gold'
+                  ? 'Plus'
                   : `${privateAccount.likesRemaining} likes`}
             </span>
           </button>
@@ -1786,6 +2275,7 @@ export default function App() {
             profiles={allProfiles}
             swipedIds={swipedIds}
             privateAccount={privateAccount}
+            currency={currency}
             defaultInterestedIn={userPreference}
             onLike={handleLike}
             onSuperLike={handleSuperLike}
@@ -1793,6 +2283,16 @@ export default function App() {
             onResetPasses={handleResetPasses}
             onOpenStore={handleOpenStore}
             onOpenRadar={() => setActiveView('map')}
+            onReportUser={(target) => setReportTarget(target)}
+          />
+        )}
+
+        {activeView === 'blind' && (
+          <BlindChatView
+            currentUserPublic={publicProfile}
+            privateAccount={privateAccount}
+            onMutualSpeedMatch={handleMutualSpeedMatch}
+            onNotifyToast={showToast}
           />
         )}
 
@@ -1801,9 +2301,14 @@ export default function App() {
             profiles={preferredProfiles}
             currentUserPublic={publicProfile}
             privateAccount={privateAccount}
+            currency={currency}
+            livePlans={livePlans}
+            myLivePlan={myLivePlan}
             onLike={handleLike}
             onOpenStore={handleOpenStore}
             onActivateBoost={handleActivateBoost}
+            onOpenLivePlanModal={() => setLivePlanModalOpen(true)}
+            onReportUser={(target) => setReportTarget(target)}
           />
         )}
 
@@ -1812,6 +2317,7 @@ export default function App() {
             profiles={preferredProfiles}
             revealedIds={revealedIds}
             privateAccount={privateAccount}
+            currency={currency}
             onReveal={handleReveal}
             onLike={handleLike}
             onOpenStore={handleOpenStore}
@@ -1824,13 +2330,24 @@ export default function App() {
             activeMatchId={activeMatchId}
             messages={messages}
             profiles={allProfiles}
+            currentUserPublic={publicProfile}
             privateAccount={privateAccount}
+            safetyCheckIn={safetyCheckIn}
             loadingMessages={loadingMessages}
             sending={sendingMessage}
             onSelectMatch={setActiveMatchId}
             onSendMessage={handleSendMessage}
+            onSendGameMessage={handleSendGameMessage}
             onTranslateMessage={handleTranslateMessage}
             onFetchIcebreakers={handleFetchIcebreakers}
+            onFetchCulturalContext={handleFetchCulturalContext}
+            onFetchGamePrompt={handleFetchGamePrompt}
+            onOpenSafetyCheckIn={(match) => {
+              setSafetyDefaultMatchName(match.partnerName);
+              setSafetyModalOpen(true);
+            }}
+            onUnmatch={handleUnmatch}
+            onReportUser={(target) => setReportTarget(target)}
             onGoDiscover={() => setActiveView('discover')}
           />
         )}
@@ -1838,8 +2355,7 @@ export default function App() {
         {activeView === 'store' && (
           <StoreView
             privateAccount={privateAccount}
-            selectedWeeklyId={selectedWeeklyId}
-            onSelectWeeklyId={setSelectedWeeklyId}
+            currency={currency}
             onBuyProduct={(product) => setCheckoutProduct(product)}
           />
         )}
@@ -1850,9 +2366,18 @@ export default function App() {
             privateAccount={privateAccount}
             purchases={purchases}
             verificationRequest={verificationRequest}
+            myLivePlan={myLivePlan}
+            safetyCheckIn={safetyCheckIn}
             onOpenEditProfile={() => setEditProfileOpen(true)}
             onOpenVerification={() => setVerificationOpen(true)}
             onOpenStatusComposer={() => setStatusModalOpen(true)}
+            onOpenLivePlanModal={() => setLivePlanModalOpen(true)}
+            onOpenSafetyCheckIn={() => {
+              setSafetyDefaultMatchName(
+                matches.find((m) => m.matchId === activeMatchId)?.partnerName || '',
+              );
+              setSafetyModalOpen(true);
+            }}
             onUpdateLanguage={handleUpdateLanguage}
             onUpdateBio={handleUpdateBio}
             onOpenStore={() => setActiveView('store')}
@@ -1865,7 +2390,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Navigation (64px) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0b0812]/94 backdrop-blur-xl border-t border-white/10 grid grid-cols-4 items-center px-1"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0b0812]/94 backdrop-blur-xl border-t border-white/10 grid grid-cols-5 items-center px-1"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -1916,6 +2441,7 @@ export default function App() {
       {verificationOpen && (
         <VerificationModal
           existingRequest={verificationRequest}
+          currentUserProfile={publicProfile}
           submitting={verificationSubmitting}
           onClose={() => setVerificationOpen(false)}
           onSubmit={handleSubmitVerification}
@@ -1925,6 +2451,7 @@ export default function App() {
       {checkoutProduct && (
         <CheckoutModal
           product={checkoutProduct}
+          currency={currency}
           firstPurchaseEligible={firstOfferDiscountActive}
           userEmail={user.email || ''}
           userName={publicProfile.displayName}
@@ -1944,6 +2471,39 @@ export default function App() {
             setActiveView('chat');
           }}
           onKeepBrowsing={() => setMatchBanner(null)}
+        />
+      )}
+
+      {livePlanModalOpen && (
+        <LivePlanModal
+          existingPlan={myLivePlan}
+          defaultCity={publicProfile.city}
+          saving={livePlanSaving}
+          onClose={() => setLivePlanModalOpen(false)}
+          onSave={handleSaveLivePlan}
+          onClear={handleClearLivePlan}
+        />
+      )}
+
+      {safetyModalOpen && (
+        <SafetyCheckInModal
+          existing={safetyCheckIn}
+          defaultMatchName={safetyDefaultMatchName}
+          defaultLocation={publicProfile.city}
+          saving={safetySaving}
+          onClose={() => setSafetyModalOpen(false)}
+          onSave={handleSaveSafetyCheckIn}
+          onMarkSafe={handleMarkSafe}
+          onClear={handleClearSafetyCheckIn}
+          onNotifyToast={showToast}
+        />
+      )}
+      {reportTarget && (
+        <ReportUserModal
+          target={reportTarget}
+          submitting={reportSubmitting}
+          onClose={() => setReportTarget(null)}
+          onSubmit={handleSubmitReport}
         />
       )}
     </div>

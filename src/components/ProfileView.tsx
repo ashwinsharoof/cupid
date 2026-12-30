@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Briefcase,
+  CalendarPlus,
   Camera,
   CheckCircle2,
   Clock,
@@ -9,34 +10,44 @@ import {
   Globe2,
   GraduationCap,
   LogOut,
+  Plane,
   Plus,
   Receipt,
   Ruler,
   Save,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserCog,
 } from 'lucide-react';
-import { formatInr } from '../data/catalog';
+import { formatMoney } from '../data/catalog';
+import { formatTripDates } from '../lib/timezones';
 import {
   LANGUAGES,
   LIMITS,
+  type LivePlanDoc,
   type PrivateAccountDoc,
   type PublicProfileDoc,
   type PurchaseDoc,
+  type SafetyCheckInDoc,
   type VerificationRequestDoc,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
 import { NotificationSettingsCard } from './NotificationSettingsCard';
+import { VoiceIntroButton } from './VoiceIntroButton';
 
 interface ProfileViewProps {
   publicProfile: PublicProfileDoc;
   privateAccount: PrivateAccountDoc;
   purchases: PurchaseDoc[];
   verificationRequest: VerificationRequestDoc | null;
+  myLivePlan: LivePlanDoc | null;
+  safetyCheckIn: SafetyCheckInDoc | null;
   onOpenEditProfile: () => void;
   onOpenVerification: () => void;
   onOpenStatusComposer: () => void;
+  onOpenLivePlanModal: () => void;
+  onOpenSafetyCheckIn: () => void;
   onUpdateLanguage: (language: string) => void;
   onUpdateBio: (bio: string) => void;
   onOpenStore: () => void;
@@ -49,9 +60,13 @@ export function ProfileView({
   privateAccount,
   purchases,
   verificationRequest,
+  myLivePlan,
+  safetyCheckIn,
   onOpenEditProfile,
   onOpenVerification,
   onOpenStatusComposer,
+  onOpenLivePlanModal,
+  onOpenSafetyCheckIn,
   onUpdateLanguage,
   onUpdateBio,
   onOpenStore,
@@ -69,9 +84,12 @@ export function ProfileView({
   const tierLabel =
     privateAccount.goldTier === 'free'
       ? 'Free member'
-      : privateAccount.goldTier === 'monthly_999'
-        ? 'Cupid Gold · Monthly'
-        : `Cupid Gold · Weekly (${privateAccount.goldTier.replace('weekly_', '₹')})`;
+      : privateAccount.goldTier === 'yearly_7999'
+        ? 'Cupid Plus · Yearly'
+        : privateAccount.goldTier === 'monthly_699' ||
+            privateAccount.goldTier === 'monthly_999'
+          ? 'Cupid Plus · Monthly'
+          : 'Cupid Plus · Weekly';
 
   const isVerified =
     publicProfile.verified || verificationRequest?.status === 'verified';
@@ -397,6 +415,102 @@ export function ProfileView({
         </div>
       </div>
 
+      {/* Voice Intro, Live Plan, Travel & Safety Shortcuts */}
+      {(publicProfile.voiceIntroData || publicProfile.namePronunciation) && (
+        <div className="glass-panel rounded-3xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-white">
+              Your voice intro
+            </h3>
+            <button
+              type="button"
+              onClick={onOpenEditProfile}
+              className="text-xs font-medium text-rose-300 hover:text-rose-200"
+            >
+              Update
+            </button>
+          </div>
+          <VoiceIntroButton
+            displayName={publicProfile.displayName}
+            city={publicProfile.city}
+            pronunciation={publicProfile.namePronunciation}
+            audioData={publicProfile.voiceIntroData}
+            durationSec={publicProfile.voiceIntroDuration}
+          />
+        </div>
+      )}
+
+      <div className="grid sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={onOpenLivePlanModal}
+          className="glass-panel rounded-3xl p-5 text-left space-y-2 hover:border-fuchsia-400/40 transition-colors"
+        >
+          <div className="flex items-center gap-2 text-fuchsia-300 text-xs font-semibold">
+            <CalendarPlus className="w-4 h-4" />
+            <span>Live plan</span>
+          </div>
+          <p className="text-sm font-semibold text-white truncate">
+            {myLivePlan?.isActive ? myLivePlan.title : 'Pin a meetup now'}
+          </p>
+          <p className="text-[11px] text-[#a199b5] truncate">
+            {myLivePlan?.isActive
+              ? `${myLivePlan.spot} · ${myLivePlan.startsInLabel}`
+              : 'Show up on the Radar live strip.'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenEditProfile}
+          className="glass-panel rounded-3xl p-5 text-left space-y-2 hover:border-amber-400/40 transition-colors"
+        >
+          <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold">
+            <Plane className="w-4 h-4" />
+            <span>Upcoming trip</span>
+          </div>
+          <p className="text-sm font-semibold text-white truncate">
+            {publicProfile.travelCity
+              ? `${publicProfile.travelCity}${publicProfile.travelCountry ? `, ${publicProfile.travelCountry}` : ''}`
+              : 'Add travel mode'}
+          </p>
+          <p className="text-[11px] text-[#a199b5] truncate">
+            {publicProfile.travelStartDate
+              ? formatTripDates(publicProfile.travelStartDate, publicProfile.travelEndDate)
+              : 'Match with locals before you land.'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSafetyCheckIn}
+          className="glass-panel rounded-3xl p-5 text-left space-y-2 hover:border-emerald-400/40 transition-colors"
+        >
+          <div
+            className={`flex items-center gap-2 text-xs font-semibold ${
+              safetyCheckIn?.status === 'active' ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            {safetyCheckIn?.status === 'active' ? (
+              <ShieldCheck className="w-4 h-4" />
+            ) : (
+              <ShieldAlert className="w-4 h-4" />
+            )}
+            <span>Safety check-in</span>
+          </div>
+          <p className="text-sm font-semibold text-white truncate">
+            {safetyCheckIn?.status === 'active'
+              ? `Timer active · ${safetyCheckIn.matchName || 'Date'}`
+              : 'Set a date check-in'}
+          </p>
+          <p className="text-[11px] text-[#a199b5] truncate">
+            {safetyCheckIn?.status === 'active'
+              ? safetyCheckIn.location || 'Private timer running'
+              : 'Private countdown & trusted contact note.'}
+          </p>
+        </button>
+      </div>
+
       {/* App Install & Push Notifications (iOS & Android) */}
       <NotificationSettingsCard onNotifyToast={onNotifyToast} />
 
@@ -603,7 +717,7 @@ export function ProfileView({
                   )}
                 </div>
                 <span className="font-display font-bold text-white tabular-nums shrink-0">
-                  {formatInr(item.finalPriceInr)}
+                  {formatMoney(item.finalAmount ?? item.finalPriceInr, item.currency || 'INR')}
                 </span>
               </div>
             ))}

@@ -12,8 +12,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { computePrice, formatInr } from '../data/catalog';
-import type { StoreProduct } from '../types';
+import { computePrice, formatMoney, getProductBasePrice } from '../data/catalog';
+import type { CurrencyCode, StoreProduct } from '../types';
 
 export interface PaymentConfirmation {
   paymentMethod: string;
@@ -24,6 +24,7 @@ export interface PaymentConfirmation {
 
 interface CheckoutModalProps {
   product: StoreProduct;
+  currency: CurrencyCode;
   firstPurchaseEligible: boolean;
   userEmail: string;
   userName: string;
@@ -65,7 +66,8 @@ const UPI_APPS = [
 
 const BANKS = ['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra', 'Yes Bank'];
 
-const WALLETS = ['Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet', 'Mobikwik'];
+const WALLETS_INR = ['Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet', 'Mobikwik'];
+const WALLETS_USD = ['Apple Pay', 'Google Pay', 'PayPal', 'Link'];
 
 function formatCardNumber(raw: string): string {
   return raw
@@ -112,6 +114,7 @@ function generateSandboxPaymentId(): string {
 
 export function CheckoutModal({
   product,
+  currency,
   firstPurchaseEligible,
   userEmail,
   userName,
@@ -119,10 +122,11 @@ export function CheckoutModal({
   onClose,
   onConfirm,
 }: CheckoutModalProps) {
-  const pricing = computePrice(product.basePriceInr, firstPurchaseEligible);
+  const pricing = computePrice(getProductBasePrice(product, currency), firstPurchaseEligible);
+  const walletOptions = currency === 'USD' ? WALLETS_USD : WALLETS_INR;
 
   const [step, setStep] = useState<'select' | 'processing' | 'success'>('select');
-  const [tab, setTab] = useState<PaymentTab>('upi');
+  const [tab, setTab] = useState<PaymentTab>(currency === 'USD' ? 'card' : 'upi');
   const [upiMode, setUpiMode] = useState<'app' | 'id' | 'qr'>('app');
   const [selectedUpiApp, setSelectedUpiApp] = useState(UPI_APPS[0].id);
   const [upiId, setUpiId] = useState('');
@@ -133,7 +137,7 @@ export function CheckoutModal({
   const [cardName, setCardName] = useState(userName);
 
   const [selectedBank, setSelectedBank] = useState(BANKS[0]);
-  const [selectedWallet, setSelectedWallet] = useState(WALLETS[0]);
+  const [selectedWallet, setSelectedWallet] = useState(walletOptions[0]);
 
   const [error, setError] = useState<string | null>(null);
   const [processingLabel, setProcessingLabel] = useState('Connecting to Razorpay…');
@@ -216,6 +220,7 @@ export function CheckoutModal({
         body: JSON.stringify({
           itemId: product.id,
           firstPurchaseEligible,
+          currency,
         }),
       });
       const orderData = (await orderRes.json()) as {
@@ -223,6 +228,7 @@ export function CheckoutModal({
         keyId?: string;
         orderId?: string;
         amountPaise?: number;
+        amountMinor?: number;
         currency?: string;
         error?: string;
       };
@@ -238,8 +244,8 @@ export function CheckoutModal({
         }
         const rzp = new RazorpayCtor({
           key: orderData.keyId,
-          amount: orderData.amountPaise,
-          currency: orderData.currency || 'INR',
+          amount: orderData.amountMinor ?? orderData.amountPaise,
+          currency: orderData.currency || currency,
           name: 'Cupid',
           description: product.label,
           order_id: orderData.orderId,
@@ -316,6 +322,7 @@ export function CheckoutModal({
         body: JSON.stringify({
           itemId: product.id,
           firstPurchaseEligible,
+          currency,
         }),
       });
       const orderData = (await orderRes.json()) as {
@@ -344,12 +351,18 @@ export function CheckoutModal({
     }
   };
 
-  const methodTabs: Array<{ id: PaymentTab; label: string; icon: typeof Smartphone }> = [
-    { id: 'upi', label: 'UPI', icon: Smartphone },
-    { id: 'card', label: 'Card', icon: CreditCard },
-    { id: 'netbanking', label: 'Netbanking', icon: Building2 },
-    { id: 'wallet', label: 'Wallet', icon: Wallet },
-  ];
+  const methodTabs: Array<{ id: PaymentTab; label: string; icon: typeof Smartphone }> =
+    currency === 'USD'
+      ? [
+          { id: 'card', label: 'Card', icon: CreditCard },
+          { id: 'wallet', label: 'Wallet', icon: Wallet },
+        ]
+      : [
+          { id: 'upi', label: 'UPI', icon: Smartphone },
+          { id: 'card', label: 'Card', icon: CreditCard },
+          { id: 'netbanking', label: 'Netbanking', icon: Building2 },
+          { id: 'wallet', label: 'Wallet', icon: Wallet },
+        ];
 
   const isBusy = processing || step === 'processing';
 
@@ -378,7 +391,7 @@ export function CheckoutModal({
                 </span>
               </div>
               <p className="text-[11px] text-[#b5a7c8] truncate tabular-nums">
-                {product.label} · {formatInr(pricing.final)}
+                {product.label} · {formatMoney(pricing.final, currency)}
               </p>
             </div>
           </div>
@@ -428,7 +441,7 @@ export function CheckoutModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#a199b5]">Amount paid</span>
                 <span className="font-display text-base font-bold text-white tabular-nums">
-                  {formatInr(pricing.final)}
+                  {formatMoney(pricing.final, currency)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
@@ -464,20 +477,20 @@ export function CheckoutModal({
               <div className="flex items-center justify-between text-[#a199b5]">
                 <span>{product.label}</span>
                 <span className={`tabular-nums ${firstPurchaseEligible ? 'line-through' : 'text-white'}`}>
-                  {formatInr(pricing.base)}
+                  {formatMoney(pricing.base, currency)}
                   {product.cadence ? ` ${product.cadence}` : ''}
                 </span>
               </div>
               {firstPurchaseEligible && (
                 <div className="flex items-center justify-between text-emerald-300">
                   <span>50% welcome discount</span>
-                  <span className="tabular-nums font-medium">−{formatInr(pricing.discount)}</span>
+                  <span className="tabular-nums font-medium">−{formatMoney(pricing.discount, currency)}</span>
                 </div>
               )}
               <div className="flex items-center justify-between pt-2 border-t border-white/10">
                 <span className="font-medium text-white">Total payable</span>
                 <span className="font-display text-lg font-bold text-white tabular-nums">
-                  {formatInr(pricing.final)}
+                  {formatMoney(pricing.final, currency)}
                 </span>
               </div>
               {product.perks.length > 0 && (
@@ -507,14 +520,14 @@ export function CheckoutModal({
                   className="rose-violet-gradient w-full min-h-[50px] rounded-2xl text-sm font-semibold text-white hover:opacity-95 transition-opacity disabled:opacity-60 inline-flex items-center justify-center gap-2 tabular-nums"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>Pay {formatInr(pricing.final)} with Razorpay</span>
+                  <span>Pay {formatMoney(pricing.final, currency)} with Razorpay</span>
                 </button>
               </div>
             ) : (
               <>
                 {/* Payment Method Tabs */}
                 <div className="space-y-3">
-                  <div className="grid grid-cols-4 gap-1.5 bg-white/4 p-1 rounded-2xl border border-white/8">
+                  <div className={`grid gap-1.5 bg-white/4 p-1 rounded-2xl border border-white/8 ${currency === 'USD' ? 'grid-cols-2' : 'grid-cols-4'}`}>
                     {methodTabs.map(({ id, label, icon: Icon }) => {
                       const active = tab === id;
                       return (
@@ -613,7 +626,7 @@ export function CheckoutModal({
                           </div>
                           <div className="space-y-1 min-w-0">
                             <p className="text-xs font-semibold text-white">
-                              Preview UPI QR · {formatInr(pricing.final)}
+                              Preview UPI QR · {formatMoney(pricing.final, currency)}
                             </p>
                             <p className="text-[11px] text-[#a199b5] leading-relaxed">
                               In test mode, tap the button below after scanning to confirm this order.
@@ -714,7 +727,7 @@ export function CheckoutModal({
                   {/* Wallet Panel */}
                   {tab === 'wallet' && (
                     <div className="grid grid-cols-2 gap-2">
-                      {WALLETS.map((wallet) => {
+                      {walletOptions.map((wallet) => {
                         const active = selectedWallet === wallet;
                         return (
                           <button
@@ -748,7 +761,7 @@ export function CheckoutModal({
                   className="rose-violet-gradient w-full min-h-[50px] rounded-2xl text-sm font-semibold text-white hover:opacity-95 transition-opacity disabled:opacity-60 inline-flex items-center justify-center gap-2 tabular-nums shadow-lg shadow-fuchsia-950/50"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>Pay {formatInr(pricing.final)} · {getMethodLabel()}</span>
+                  <span>Pay {formatMoney(pricing.final, currency)} · {getMethodLabel()}</span>
                 </button>
 
                 <p className="text-[11px] text-[#9286a8] flex items-start gap-2 bg-white/4 rounded-xl px-3 py-2 border border-white/8">

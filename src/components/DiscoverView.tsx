@@ -5,6 +5,8 @@ import {
   Briefcase,
   ChevronDown,
   Cigarette,
+  Clock,
+  Flag,
   Globe2,
   GraduationCap,
   Heart,
@@ -12,6 +14,7 @@ import {
   Lock,
   MapPin,
   PawPrint,
+  Plane,
   Radar,
   RotateCcw,
   Ruler,
@@ -22,21 +25,26 @@ import {
   Wine,
   X,
 } from 'lucide-react';
-import { computePrice, formatDistance, formatInr } from '../data/catalog';
+import { computePrice, formatDistance, formatMoney } from '../data/catalog';
+import { formatTripDates, getLocalTimeStatus } from '../lib/timezones';
 import {
   CONTINENTS,
   INTERESTED_IN_OPTIONS,
   type Continent,
+  type CurrencyCode,
   type DiscoveryProfile,
   type InterestedIn,
   type PrivateAccountDoc,
   matchesInterestedIn as matchesGenderPreference,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { VoiceIntroButton } from './VoiceIntroButton';
 
 export interface DiscoverFilters {
   interestedIn: InterestedIn;
   nearbyOnly: boolean;
+  awakeNowOnly: boolean;
+  travelersOnly: boolean;
   continent: Continent | 'Any';
   country: string;
   language: string;
@@ -45,6 +53,8 @@ export interface DiscoverFilters {
 const DEFAULT_FILTERS: DiscoverFilters = {
   interestedIn: 'Everyone',
   nearbyOnly: false,
+  awakeNowOnly: false,
+  travelersOnly: false,
   continent: 'Any',
   country: 'Any',
   language: 'Any',
@@ -70,6 +80,7 @@ interface DiscoverViewProps {
   profiles: DiscoveryProfile[];
   swipedIds: Record<string, 'like' | 'pass' | 'superlike'>;
   privateAccount: PrivateAccountDoc;
+  currency: CurrencyCode;
   defaultInterestedIn?: InterestedIn;
   onLike: (profile: DiscoveryProfile) => void;
   onSuperLike: (profile: DiscoveryProfile) => void;
@@ -77,12 +88,14 @@ interface DiscoverViewProps {
   onResetPasses: () => void;
   onOpenStore: (focusProductId?: string) => void;
   onOpenRadar: () => void;
+  onReportUser: (target: { userId: string; displayName: string }) => void;
 }
 
 export function DiscoverView({
   profiles,
   swipedIds,
   privateAccount,
+  currency,
   defaultInterestedIn = 'Everyone',
   onLike,
   onSuperLike,
@@ -90,6 +103,7 @@ export function DiscoverView({
   onResetPasses,
   onOpenStore,
   onOpenRadar,
+  onReportUser,
 }: DiscoverViewProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedProfile, setSelectedProfile] = useState<DiscoveryProfile | null>(null);
@@ -124,12 +138,14 @@ export function DiscoverView({
 
   const isGlobalUnlocked =
     privateAccount.worldwidePassActive || privateAccount.goldTier !== 'free';
-  const passPrice = computePrice(999, !privateAccount.firstPurchaseUsed);
+  const passPrice = computePrice(currency === 'USD' ? 10 : 199, !privateAccount.firstPurchaseUsed);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.interestedIn !== 'Everyone') count++;
     if (filters.nearbyOnly) count++;
+    if (filters.awakeNowOnly) count++;
+    if (filters.travelersOnly) count++;
     if (filters.continent !== 'Any') count++;
     if (filters.country !== 'Any') count++;
     if (filters.language !== 'Any') count++;
@@ -167,6 +183,8 @@ export function DiscoverView({
       if (swipedIds[p.id]) return false;
       if (!matchesInterestedIn(p, f.interestedIn)) return false;
       if (f.nearbyOnly && p.distanceKm > 100) return false;
+      if (f.awakeNowOnly && !getLocalTimeStatus(p.city, p.country, p.timeZone).isAwakeNow) return false;
+      if (f.travelersOnly && !p.travelCity) return false;
       if (f.continent !== 'Any' && p.continent !== f.continent) return false;
       if (f.country !== 'Any' && p.country !== f.country) return false;
       if (!matchesLanguage(p, f.language)) return false;
@@ -203,6 +221,10 @@ export function DiscoverView({
       if (swipedIds[p.id]) return false;
       if (!matchesInterestedIn(p, draftFilters.interestedIn)) return false;
       if (draftFilters.nearbyOnly && p.distanceKm > 100) return false;
+      if (draftFilters.awakeNowOnly && !getLocalTimeStatus(p.city, p.country, p.timeZone).isAwakeNow) {
+        return false;
+      }
+      if (draftFilters.travelersOnly && !p.travelCity) return false;
       if (draftFilters.continent !== 'Any' && p.continent !== draftFilters.continent) {
         return false;
       }
@@ -364,19 +386,19 @@ export function DiscoverView({
                     : 'Global Discovery'}
               </h3>
               <p className="text-sm text-[#a199b5] leading-relaxed">
-                Get the Worldwide Pass or Cupid Gold to browse singles by continent and country worldwide.
+                Get Cupid Plus for unlimited likes, chat, Blind Speed Chat, and worldwide discovery across all 6 continents.
               </p>
             </div>
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => onOpenStore('worldwide_pass_999')}
+                onClick={() => onOpenStore()}
                 className="rose-violet-gradient min-h-[48px] px-6 rounded-2xl text-sm font-semibold text-white hover:opacity-95 transition-opacity tabular-nums"
               >
-                Unlock Worldwide Pass · {formatInr(passPrice.final)}
+                Unlock Cupid Plus · from {formatMoney(passPrice.final, currency)}/wk
                 {!privateAccount.firstPurchaseUsed && (
                   <span className="ml-2 text-xs opacity-85 line-through">
-                    {formatInr(passPrice.base)}
+                    {formatMoney(passPrice.base, currency)}
                   </span>
                 )}
               </button>
@@ -472,16 +494,40 @@ export function DiscoverView({
                   </div>
                 </button>
 
-                {idx < filteredDeck.length - 1 && (
-                  <button
-                    type="button"
-                    onClick={() => scrollToIndex(idx + 1)}
-                    className="w-fit inline-flex items-center gap-1 text-[11px] text-white/70 hover:text-white transition-colors pl-0.5"
-                  >
-                    <ChevronDown className="w-3.5 h-3.5 text-fuchsia-300" />
-                    <span>Swipe down for next</span>
-                  </button>
-                )}
+                {/* Unboxed Time-Zone, Fast Responder & Travel metadata */}
+                <p className="text-[11px] text-white/80 truncate tabular-nums pl-0.5">
+                  {(() => {
+                    const tz = getLocalTimeStatus(profile.city, profile.country, profile.timeZone);
+                    return [
+                      `${tz.localTime} (${tz.availabilityLabel})`,
+                      profile.travelCity ? `Visiting ${profile.travelCity}` : '',
+                      profile.fastResponder ? 'Fast responder' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                  })()}
+                </p>
+
+                <div className="flex items-center gap-2 pl-0.5">
+                  <VoiceIntroButton
+                    displayName={profile.displayName}
+                    city={profile.city}
+                    pronunciation={profile.namePronunciation}
+                    audioData={profile.voiceIntroData}
+                    script={profile.voiceIntroScript}
+                    compact
+                  />
+                  {idx < filteredDeck.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => scrollToIndex(idx + 1)}
+                      className="inline-flex items-center gap-1 text-[11px] text-white/70 hover:text-white transition-colors"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5 text-fuchsia-300" />
+                      <span>Next</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Right-Side Vertical Reels Action Stack: Like, Super Like, Pass, Filter */}
@@ -689,6 +735,49 @@ export function DiscoverView({
                 </div>
               </div>
 
+              {/* Availability & Travel toggles */}
+              <div className="space-y-2">
+                <span className="text-xs font-medium text-[#b5a7c8] block">
+                  Live sync &amp; travel
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        awakeNowOnly: !prev.awakeNowOnly,
+                      }))
+                    }
+                    className={`min-h-[42px] px-3 rounded-xl text-xs font-medium border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                      draftFilters.awakeNowOnly
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-white'
+                        : 'bg-white/5 border-white/10 text-[#b5a7c8] hover:text-white'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Awake now</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        travelersOnly: !prev.travelersOnly,
+                      }))
+                    }
+                    className={`min-h-[42px] px-3 rounded-xl text-xs font-medium border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                      draftFilters.travelersOnly
+                        ? 'bg-violet-500/25 border-violet-400/50 text-white'
+                        : 'bg-white/5 border-white/10 text-[#b5a7c8] hover:text-white'
+                    }`}
+                  >
+                    <Plane className="w-3.5 h-3.5" />
+                    <span>Visiting soon</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Continent */}
               <div className="space-y-2">
                 <span className="text-xs font-medium text-[#b5a7c8] block">
@@ -794,7 +883,7 @@ export function DiscoverView({
 
               {draftIsGlobalLocked && (
                 <p className="text-[11px] text-fuchsia-200/90 bg-fuchsia-500/12 border border-fuchsia-400/25 rounded-xl px-3.5 py-2.5">
-                  Global continent &amp; country filters require the Worldwide Pass or Cupid Gold.
+                  Global continent &amp; country filters are included with Cupid Plus.
                 </p>
               )}
             </div>
@@ -881,6 +970,52 @@ export function DiscoverView({
 
               {/* All Profile Details */}
               <div className="px-5 py-5 space-y-5">
+                <VoiceIntroButton
+                  displayName={selectedProfile.displayName}
+                  city={selectedProfile.city}
+                  pronunciation={selectedProfile.namePronunciation}
+                  audioData={selectedProfile.voiceIntroData}
+                  script={selectedProfile.voiceIntroScript}
+                  durationSec={selectedProfile.voiceIntroDuration}
+                />
+
+                {/* Time-Zone Overlap & Travel Itinerary */}
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5 space-y-2 text-xs">
+                  {(() => {
+                    const tz = getLocalTimeStatus(
+                      selectedProfile.city,
+                      selectedProfile.country,
+                      selectedProfile.timeZone,
+                    );
+                    return (
+                      <div className="flex items-center justify-between gap-2 text-[#e6e0f0]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-fuchsia-300" />
+                          <span className="tabular-nums">
+                            {tz.localTime} in {selectedProfile.city} ({tz.offsetDiffLabel})
+                          </span>
+                        </span>
+                        <span className="text-[#a199b5]">{tz.overlapWindow}</span>
+                      </div>
+                    );
+                  })()}
+                  {selectedProfile.travelCity && (
+                    <p className="text-violet-200 flex items-center gap-1.5">
+                      <Plane className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                      <span>
+                        Visiting {selectedProfile.travelCity}
+                        {selectedProfile.travelCountry ? `, ${selectedProfile.travelCountry}` : ''}
+                        {selectedProfile.travelStartDate
+                          ? ` · ${formatTripDates(selectedProfile.travelStartDate, selectedProfile.travelEndDate)}`
+                          : ''}
+                      </span>
+                    </p>
+                  )}
+                  {selectedProfile.fastResponder && (
+                    <p className="text-emerald-300">Fast responder · replies quickly</p>
+                  )}
+                </div>
+
                 {selectedProfile.dailyStatus && (
                   <div className="bg-fuchsia-500/12 border border-fuchsia-400/28 rounded-2xl p-4 space-y-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-fuchsia-300">
@@ -1004,6 +1139,21 @@ export function DiscoverView({
                     </div>
                   </div>
                 )}
+                <div className="pt-2 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onReportUser({
+                        userId: selectedProfile.id,
+                        displayName: selectedProfile.displayName,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 text-xs text-[#a199b5] hover:text-rose-300 transition-colors"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>Report {selectedProfile.displayName}</span>
+                  </button>
+                </div>
               </div>
             </div>
 

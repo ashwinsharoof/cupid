@@ -1,4 +1,4 @@
-import type { DiscoveryProfile, StoreProduct } from '../types';
+import type { Continent, CurrencyCode, DiscoveryProfile, LivePlanDoc, StoreProduct } from '../types';
 
 export const CURATED_PROFILES: DiscoveryProfile[] = [
   {
@@ -660,105 +660,316 @@ export const CURATED_PROFILES: DiscoveryProfile[] = [
   },
 ];
 
+const CURATED_PROFILE_EXTRAS: Record<
+  string,
+  {
+    namePronunciation: string;
+    voiceIntroScript: string;
+    timeZone: string;
+    fastResponder?: boolean;
+    travelCity?: string;
+    travelCountry?: string;
+    travelContinent?: Continent;
+    travelStartDate?: string;
+    travelEndDate?: string;
+  }
+> = {
+  ai_ananya: {
+    namePronunciation: 'uh-NUN-yuh',
+    voiceIntroScript: 'Hi, I am Ananya from Mumbai. Ask me about my favorite vinyl bar in Bandra.',
+    timeZone: 'Asia/Kolkata',
+    fastResponder: true,
+    travelCity: 'Goa',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-01-14',
+    travelEndDate: '2027-01-20',
+  },
+  ai_kabir: {
+    namePronunciation: 'kuh-BEER',
+    voiceIntroScript: 'Hey, Kabir here from Bengaluru. Always down for a great cold brew walk.',
+    timeZone: 'Asia/Kolkata',
+    fastResponder: true,
+    travelCity: 'Kochi',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-01-22',
+    travelEndDate: '2027-01-28',
+  },
+  ai_sora: {
+    namePronunciation: 'SOH-rah',
+    voiceIntroScript: 'Konnichiwa, I am Sora from Tokyo. I love jazz cafés and learning about India.',
+    timeZone: 'Asia/Tokyo',
+    fastResponder: true,
+    travelCity: 'Kyoto',
+    travelCountry: 'Japan',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-02-04',
+    travelEndDate: '2027-02-10',
+  },
+  ai_mateo: {
+    namePronunciation: 'mah-TEH-oh',
+    voiceIntroScript: 'Hola, Mateo from Madrid. Tell me the best street food in your hometown.',
+    timeZone: 'Europe/Madrid',
+    fastResponder: false,
+    travelCity: 'Lisbon',
+    travelCountry: 'Portugal',
+    travelContinent: 'Europe',
+    travelStartDate: '2027-01-18',
+    travelEndDate: '2027-01-24',
+  },
+  ai_claire: {
+    namePronunciation: 'KLAIR',
+    voiceIntroScript: 'Bonsoir, I am Claire in Paris. I am dreaming of visiting Jaipur soon.',
+    timeZone: 'Europe/Paris',
+    fastResponder: true,
+    travelCity: 'Jaipur',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-02-12',
+    travelEndDate: '2027-02-22',
+  },
+  ai_jiyeon: {
+    namePronunciation: 'JEE-yuhn',
+    voiceIntroScript: 'Annyeong, I am Ji-yeon from Seoul. Let us trade gallery and ramen spots.',
+    timeZone: 'Asia/Seoul',
+    fastResponder: true,
+    travelCity: 'Tokyo',
+    travelCountry: 'Japan',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-01-25',
+    travelEndDate: '2027-01-30',
+  },
+  ai_camila: {
+    namePronunciation: 'kah-MEE-lah',
+    voiceIntroScript: 'Oi, I am Camila from São Paulo. Coffee, bossa nova, and good books.',
+    timeZone: 'America/Sao_Paulo',
+    fastResponder: true,
+  },
+  ai_noah: {
+    namePronunciation: 'NOH-uh',
+    voiceIntroScript: 'Hey, Noah from Toronto. Recording indie bands and hunting spicy food.',
+    timeZone: 'America/Toronto',
+    travelCity: 'Kochi',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-03-01',
+    travelEndDate: '2027-03-11',
+  },
+  ai_amara: {
+    namePronunciation: 'ah-MAH-rah',
+    voiceIntroScript: 'Hi, Amara from Cape Town. Catch me after a sunrise hike or ocean paddle.',
+    timeZone: 'Africa/Johannesburg',
+    fastResponder: true,
+  },
+  ai_liam: {
+    namePronunciation: 'LEE-um',
+    voiceIntroScript: 'Hey, Liam from Melbourne. Always hunting good ramen bars and vinyl markets.',
+    timeZone: 'Australia/Melbourne',
+  },
+  ai_rohan: {
+    namePronunciation: 'ROH-huhn',
+    voiceIntroScript: 'Hey, Rohan from New Delhi. Shooting golden hour photos around Lodhi Garden.',
+    timeZone: 'Asia/Kolkata',
+    fastResponder: true,
+  },
+  ai_sofia: {
+    namePronunciation: 'so-FEE-ah',
+    voiceIntroScript: 'Olá, Sofia from Lisbon. I make ceramics and chase river sunsets.',
+    timeZone: 'Europe/Lisbon',
+    fastResponder: true,
+  },
+  ai_diya: {
+    namePronunciation: 'DEE-yah',
+    voiceIntroScript: 'Hi, I am Diya in New Delhi. Masala chai and art walks are my love language.',
+    timeZone: 'Asia/Kolkata',
+    fastResponder: true,
+    travelCity: 'Mumbai',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-01-10',
+    travelEndDate: '2027-01-15',
+  },
+  ai_meera: {
+    namePronunciation: 'MEE-rah',
+    voiceIntroScript: 'Hi, I am Meera from Fort Kochi. Tell me the last book that stayed with you.',
+    timeZone: 'Asia/Kolkata',
+    fastResponder: true,
+    travelCity: 'Bengaluru',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-01-19',
+    travelEndDate: '2027-01-24',
+  },
+  ai_maya: {
+    namePronunciation: 'MY-uh',
+    voiceIntroScript: 'Hey, Maya from Brooklyn. Rooftop jazz and honest film talk.',
+    timeZone: 'America/New_York',
+    fastResponder: true,
+    travelCity: 'Mumbai',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-02-08',
+    travelEndDate: '2027-02-18',
+  },
+  ai_giulia: {
+    namePronunciation: 'JOO-lyah',
+    voiceIntroScript: 'Ciao, Giulia from Milan. Team espresso always, nice to meet you.',
+    timeZone: 'Europe/Rome',
+    fastResponder: true,
+  },
+  ai_chloe: {
+    namePronunciation: 'KLOH-ee',
+    voiceIntroScript: 'Hi, Chloe in Sydney. Morning coastal walks and flat whites.',
+    timeZone: 'Australia/Sydney',
+  },
+  ai_zoya: {
+    namePronunciation: 'ZOY-ah',
+    voiceIntroScript: 'Marhaba, I am Zoya in Dubai. Mint tea, twilight views, and travel stories.',
+    timeZone: 'Asia/Dubai',
+    fastResponder: true,
+    travelCity: 'Udaipur',
+    travelCountry: 'India',
+    travelContinent: 'Asia',
+    travelStartDate: '2027-02-02',
+    travelEndDate: '2027-02-07',
+  },
+};
+
+for (const profile of CURATED_PROFILES) {
+  const extra = CURATED_PROFILE_EXTRAS[profile.id];
+  if (extra) {
+    Object.assign(profile, extra);
+  }
+}
+
+export const CURATED_LIVE_PLANS: LivePlanDoc[] = [
+  {
+    userId: 'ai_ananya',
+    displayName: 'Ananya',
+    city: 'Mumbai',
+    country: 'India',
+    title: 'Rooftop jazz & espresso',
+    spot: 'Bandra West',
+    category: 'Music',
+    startsInLabel: 'Tonight · 7:30 PM',
+    expiresAt: new Date(Date.now() + 5 * 3600000).toISOString(),
+    photoUrl: '/src/assets/images/portrait_ananya_mumbai_1798441478684.jpg',
+    radarAngle: 35,
+    radarRadius: 24,
+    isActive: true,
+    isCurated: true,
+  },
+  {
+    userId: 'ai_kabir',
+    displayName: 'Kabir',
+    city: 'Bengaluru',
+    country: 'India',
+    title: 'Trying a new cold brew bar',
+    spot: '12th Main, Indiranagar',
+    category: 'Coffee',
+    startsInLabel: 'Next 2 hours',
+    expiresAt: new Date(Date.now() + 2 * 3600000).toISOString(),
+    photoUrl: '/src/assets/images/portrait_kabir_bengaluru_1798441477811.jpg',
+    radarAngle: 142,
+    radarRadius: 34,
+    isActive: true,
+    isCurated: true,
+  },
+  {
+    userId: 'ai_diya',
+    displayName: 'Diya',
+    city: 'New Delhi',
+    country: 'India',
+    title: 'Vintage print walk & chai',
+    spot: 'Hauz Khas Village',
+    category: 'Gallery',
+    startsInLabel: 'This evening · 5 PM',
+    expiresAt: new Date(Date.now() + 4 * 3600000).toISOString(),
+    photoUrl: '/src/assets/images/portrait_diya_delhi_1798443599001.jpg',
+    radarAngle: 78,
+    radarRadius: 28,
+    isActive: true,
+    isCurated: true,
+  },
+  {
+    userId: 'ai_meera',
+    displayName: 'Meera',
+    city: 'Kochi',
+    country: 'India',
+    title: 'Sunset iced latte by the sea',
+    spot: 'Fort Kochi Beach',
+    category: 'Walk',
+    startsInLabel: 'In 1 hour',
+    expiresAt: new Date(Date.now() + 3 * 3600000).toISOString(),
+    photoUrl: '/src/assets/images/portrait_meera_kochi_1798445837436.jpg',
+    radarAngle: 165,
+    radarRadius: 36,
+    isActive: true,
+    isCurated: true,
+  },
+];
+
 export const WEEKLY_GOLD_OFFERS: StoreProduct[] = [
   {
     id: 'gold_weekly_199',
-    label: 'Cupid Gold · Weekly Flash',
-    subtitle: 'Limited welcome-back & festival eligibility tier',
+    label: 'Cupid Plus · Weekly',
+    subtitle: 'Full access for 7 days',
     category: 'gold',
     basePriceInr: 199,
+    basePriceUsd: 10,
     cadence: '/week',
-    offerTag: 'Eligible Flash Offer',
-    eligibilityNote: 'Selected new-member flash window',
+    offerTag: 'Flexible',
+    eligibilityNote: 'Full Plus access · 7 days',
     goldTier: 'weekly_199',
+    grantsWorldwidePass: true,
     perks: [
-      'Unlimited likes & rewinds for 7 days',
-      'See everyone who already liked you',
-      'Priority placement on the radar map',
-    ],
-  },
-  {
-    id: 'gold_weekly_299',
-    label: 'Cupid Gold · Weekly Saver',
-    subtitle: 'In-app promotional weekly offer tier',
-    category: 'gold',
-    basePriceInr: 299,
-    cadence: '/week',
-    offerTag: 'Promo Offer',
-    eligibilityNote: 'Available for active daily status posters',
-    goldTier: 'weekly_299',
-    perks: [
-      'Unlimited likes & instant reveals',
-      '1 free spotlight boost highlight',
-      'Cross-language auto-translate priority',
-    ],
-  },
-  {
-    id: 'gold_weekly_499',
-    label: 'Cupid Gold · Weekly Plus',
-    subtitle: 'Mid-tier promotional weekly access',
-    category: 'gold',
-    basePriceInr: 499,
-    cadence: '/week',
-    offerTag: 'Popular Weekly',
-    eligibilityNote: 'Regional promotional eligibility',
-    goldTier: 'weekly_499',
-    perks: [
-      'Unlimited likes, reveals & rewinds',
-      'Higher discovery reach across your city',
-      'Unlimited icebreaker suggestions',
-    ],
-  },
-  {
-    id: 'gold_weekly_599',
-    label: 'Cupid Gold · Weekly Standard',
-    subtitle: 'Standard weekly flexible Gold plan',
-    category: 'gold',
-    basePriceInr: 599,
-    cadence: '/week',
-    offerTag: 'Standard Rate',
-    eligibilityNote: 'Always available weekly tier',
-    goldTier: 'weekly_599',
-    perks: [
-      'Full Cupid Gold experience for 7 days',
-      'Reveal all admirers without spending credits',
-      'Verified member filter controls',
+      'Unlimited likes & rewinds',
+      'Unlimited chat & live translation',
+      'Full Blind Speed Chat access (5–20 km)',
+      'See & reveal everyone who liked you',
+      'Global Discover & Radar access',
     ],
   },
 ];
 
 export const FLAGSHIP_PLANS: StoreProduct[] = [
   {
-    id: 'gold_monthly_999',
-    label: 'Cupid Gold · 1 Month',
-    subtitle: 'Best value monthly membership',
+    id: 'gold_monthly_699',
+    label: 'Cupid Plus · Monthly',
+    subtitle: 'Full access for 30 days',
     category: 'gold',
-    basePriceInr: 999,
+    basePriceInr: 699,
+    basePriceUsd: 29,
     cadence: '/month',
-    offerTag: 'Best Value',
-    goldTier: 'monthly_999',
-    perks: [
-      'Unlimited likes & instant reveals all month',
-      '2× radar visibility during peak evening hours',
-      'See who liked you before swiping',
-      'Includes 2 bonus Profile Boosts',
-    ],
-    boostsGrant: 2,
-  },
-  {
-    id: 'worldwide_pass_999',
-    label: 'International Worldwide Pass',
-    subtitle: 'Standalone global dating & continent unlock',
-    category: 'pass',
-    basePriceInr: 999,
-    cadence: 'one-time pass',
-    offerTag: 'Global Unlock',
+    offerTag: 'Most Popular',
+    goldTier: 'monthly_699',
     grantsWorldwidePass: true,
     perks: [
-      'Unlock all 6 continents on Discover & Radar',
-      'Meet verified singles in 150+ countries',
-      'Unlimited real-time Gemini chat translation',
-      'No recurring subscription required',
+      'Unlimited likes & rewinds',
+      'Unlimited chat & live translation',
+      'Full Blind Speed Chat access (5–20 km)',
+      'See & reveal everyone who liked you',
+      'Global Discover & Radar access',
+    ],
+  },
+  {
+    id: 'gold_yearly_7999',
+    label: 'Cupid Plus · Yearly',
+    subtitle: 'Full access all year (365 days)',
+    category: 'gold',
+    basePriceInr: 7999,
+    basePriceUsd: 290,
+    cadence: '/year',
+    offerTag: 'Best Value',
+    goldTier: 'yearly_7999',
+    grantsWorldwidePass: true,
+    perks: [
+      'Unlimited likes & rewinds all year',
+      'Unlimited chat & live translation',
+      'Full Blind Speed Chat access (5–20 km)',
+      'See & reveal everyone who liked you',
+      'Global Discover & Radar access',
     ],
   },
 ];
@@ -770,18 +981,9 @@ export const ADDON_PRODUCTS: StoreProduct[] = [
     subtitle: 'Send one extra priority like immediately',
     category: 'addon',
     basePriceInr: 99,
+    basePriceUsd: 2,
     likesGrant: 1,
     perks: ['No subscription required', 'Delivered instantly'],
-  },
-  {
-    id: 'addon_10_likes',
-    label: '10 Likes Pack',
-    subtitle: 'Save ₹291 compared to single likes',
-    category: 'addon',
-    basePriceInr: 699,
-    offerTag: 'Save 29%',
-    likesGrant: 10,
-    perks: ['Never expires', 'Great for global browsing'],
   },
   {
     id: 'addon_1_boost',
@@ -789,6 +991,7 @@ export const ADDON_PRODUCTS: StoreProduct[] = [
     subtitle: 'Pin yourself to the top of the nearby radar for 30 min',
     category: 'addon',
     basePriceInr: 199,
+    basePriceUsd: 5,
     boostsGrant: 1,
     perks: ['Up to 6× more radar views', 'Activate whenever you choose'],
   },
@@ -798,21 +1001,41 @@ export const ADDON_PRODUCTS: StoreProduct[] = [
     subtitle: 'Unblur one admirer card in Likes & Reveals',
     category: 'addon',
     basePriceInr: 99,
+    basePriceUsd: 2,
     revealsGrant: 1,
     perks: ['Instant profile unlock', 'Like back right away'],
   },
 ];
 
-export function computePrice(basePriceInr: number, firstPurchaseEligible: boolean) {
-  if (!firstPurchaseEligible) {
-    return { base: basePriceInr, discount: 0, final: basePriceInr };
+export function resolveCurrencyForCountry(country?: string): CurrencyCode {
+  const normalized = (country || '').trim().toLowerCase();
+  if (!normalized || normalized === 'india' || normalized === 'in' || normalized === 'bharat') {
+    return 'INR';
   }
-  const final = Math.round(basePriceInr * 0.5);
-  return { base: basePriceInr, discount: basePriceInr - final, final };
+  return 'USD';
+}
+
+export function getProductBasePrice(product: StoreProduct, currency: CurrencyCode): number {
+  return currency === 'USD' ? product.basePriceUsd : product.basePriceInr;
+}
+
+export function computePrice(basePrice: number, firstPurchaseEligible: boolean) {
+  if (!firstPurchaseEligible) {
+    return { base: basePrice, discount: 0, final: basePrice };
+  }
+  const final = Math.round(basePrice * 0.5);
+  return { base: basePrice, discount: basePrice - final, final };
+}
+
+export function formatMoney(amount: number, currency: CurrencyCode): string {
+  if (currency === 'USD') {
+    return `$${amount.toLocaleString('en-US')}`;
+  }
+  return `₹${amount.toLocaleString('en-IN')}`;
 }
 
 export function formatInr(amount: number): string {
-  return `₹${amount.toLocaleString('en-IN')}`;
+  return formatMoney(amount, 'INR');
 }
 
 export function formatDistance(km: number): string {

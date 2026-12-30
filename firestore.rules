@@ -31,6 +31,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'ashwinsharoof01@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
@@ -56,7 +60,7 @@ service cloud.firestore {
     }
 
     function isValidGoldTier(val) {
-      return val in ['free', 'weekly_199', 'weekly_299', 'weekly_499', 'weekly_599', 'monthly_999'];
+      return val in ['free', 'weekly_199', 'weekly_299', 'weekly_499', 'weekly_599', 'monthly_699', 'monthly_999', 'yearly_7999'];
     }
 
     function isOptionalText(data, key, maxLen) {
@@ -95,6 +99,36 @@ service cloud.firestore {
       return !('interestedIn' in data) || data.interestedIn in ['Male', 'Female', 'Everyone'];
     }
 
+    function isOptionalAudioData(data) {
+      return !('voiceIntroData' in data) || (
+        data.voiceIntroData is string
+        && data.voiceIntroData.size() <= 160000
+        && (data.voiceIntroData.size() == 0 || data.voiceIntroData.matches('^(data:audio/|https?://).*'))
+      );
+    }
+
+    function isOptionalAudioDuration(data) {
+      return !('voiceIntroDuration' in data) || (
+        data.voiceIntroDuration is int
+        && data.voiceIntroDuration >= 0
+        && data.voiceIntroDuration <= 30
+      );
+    }
+
+    function isOptionalTravelContinent(data) {
+      return !('travelContinent' in data) || (
+        data.travelContinent == '' || isValidContinent(data.travelContinent)
+      );
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidLivePlanCategory(val) {
+      return val in ['Coffee', 'Dinner', 'Walk', 'Music', 'Gallery', 'Exploring', 'Drinks', 'Workout'];
+    }
+
     // ---------------------------------------------------------
     // Validation Blueprints
     // ---------------------------------------------------------
@@ -112,6 +146,9 @@ service cloud.firestore {
           'gender', 'interestedIn', 'occupation', 'education', 'religion', 'heightCm',
           'smoking', 'drinking', 'pets', 'kids', 'zodiac',
           'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
+          'timeZone', 'namePronunciation', 'voiceIntroData', 'voiceIntroDuration',
+          'travelCity', 'travelCountry', 'travelContinent', 'travelStartDate', 'travelEndDate',
+          'fastResponder',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
@@ -147,13 +184,23 @@ service cloud.firestore {
         && isOptionalText(data, 'motherTongue', 40)
         && isOptionalText(data, 'promptQuestion', 100)
         && isOptionalText(data, 'promptAnswer', 220)
+        && isOptionalText(data, 'timeZone', 60)
+        && isOptionalText(data, 'namePronunciation', 60)
+        && isOptionalAudioData(data)
+        && isOptionalAudioDuration(data)
+        && isOptionalText(data, 'travelCity', 60)
+        && isOptionalText(data, 'travelCountry', 60)
+        && isOptionalTravelContinent(data)
+        && isOptionalText(data, 'travelStartDate', 20)
+        && isOptionalText(data, 'travelEndDate', 20)
+        && isOptionalBool(data, 'fastResponder')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidPublicProfileUpdate(data) {
       return isValidId(data.userId)
-        && data.userId == request.auth.uid
+        && (data.userId == request.auth.uid || isAdmin())
         && (!('displayName' in data) || isValidShortText(data.displayName, 1, 60))
         && (!('age' in data) || (data.age is int && data.age >= 18 && data.age <= 99))
         && (!('city' in data) || isValidShortText(data.city, 1, 60))
@@ -184,6 +231,16 @@ service cloud.firestore {
         && isOptionalText(data, 'motherTongue', 40)
         && isOptionalText(data, 'promptQuestion', 100)
         && isOptionalText(data, 'promptAnswer', 220)
+        && isOptionalText(data, 'timeZone', 60)
+        && isOptionalText(data, 'namePronunciation', 60)
+        && isOptionalAudioData(data)
+        && isOptionalAudioDuration(data)
+        && isOptionalText(data, 'travelCity', 60)
+        && isOptionalText(data, 'travelCountry', 60)
+        && isOptionalTravelContinent(data)
+        && isOptionalText(data, 'travelStartDate', 20)
+        && isOptionalText(data, 'travelEndDate', 20)
+        && isOptionalBool(data, 'fastResponder')
         && data.updatedAt is timestamp;
     }
 
@@ -312,6 +369,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'itemId', 'itemLabel', 'category',
           'basePriceInr', 'discountInr', 'finalPriceInr',
+          'currency', 'baseAmount', 'discountAmount', 'finalAmount',
           'firstPurchaseApplied', 'paymentMethod', 'paymentProvider',
           'paymentRef', 'orderRef', 'createdAt'
         ])
@@ -323,12 +381,26 @@ service cloud.firestore {
         && data.basePriceInr is int && data.basePriceInr > 0 && data.basePriceInr <= 50000
         && data.discountInr is int && data.discountInr >= 0 && data.discountInr <= data.basePriceInr
         && data.finalPriceInr is int && data.finalPriceInr >= 0 && data.finalPriceInr == data.basePriceInr - data.discountInr
+        && (!('currency' in data) || data.currency in ['INR', 'USD'])
+        && (!('baseAmount' in data) || (data.baseAmount is int && data.baseAmount > 0 && data.baseAmount <= 50000))
+        && (!('discountAmount' in data) || (data.discountAmount is int && data.discountAmount >= 0 && (!('baseAmount' in data) || data.discountAmount <= data.baseAmount)))
+        && (!('finalAmount' in data) || (data.finalAmount is int && data.finalAmount >= 0 && (!('baseAmount' in data) || !('discountAmount' in data) || data.finalAmount == data.baseAmount - data.discountAmount)))
         && data.firstPurchaseApplied is bool
         && isOptionalText(data, 'paymentMethod', 40)
         && (!('paymentProvider' in data) || data.paymentProvider in ['razorpay', 'razorpay_sandbox'])
         && isOptionalText(data, 'paymentRef', 80)
         && isOptionalText(data, 'orderRef', 80)
         && data.createdAt is timestamp;
+    }
+
+    function isOptionalAiConfidence(data) {
+      return !('aiConfidence' in data) || (
+        data.aiConfidence is int && data.aiConfidence >= 0 && data.aiConfidence <= 100
+      );
+    }
+
+    function isOptionalAiStatus(data) {
+      return !('aiStatus' in data) || data.aiStatus in ['pending', 'verified', 'rejected'];
     }
 
     function isValidVerificationRequest(data) {
@@ -340,10 +412,14 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'status', 'documentType', 'selfieSubmitted',
           'passportSubmitted', 'selfieFileName', 'passportFileName',
-          'passportLast4', 'submittedAt', 'updatedAt'
+          'passportLast4',
+          'aiStatus', 'aiConfidence', 'aiSummary',
+          'aiPassportValid', 'aiSelfieValid', 'aiFaceMatch', 'aiDetailsMatch',
+          'aiExtractedName', 'aiExtractedCountry', 'aiExtractedAge',
+          'submittedAt', 'updatedAt'
         ])
         && isValidId(data.userId)
-        && data.userId == request.auth.uid
+        && (data.userId == request.auth.uid || isAdmin())
         && data.status in ['pending', 'verified', 'rejected']
         && data.documentType == 'passport'
         && data.selfieSubmitted is bool
@@ -352,8 +428,169 @@ service cloud.firestore {
         && isValidShortText(data.passportFileName, 1, 120)
         && isValidShortText(data.passportLast4, 0, 4)
         && (data.passportLast4.size() == 0 || data.passportLast4.matches('^[a-zA-Z0-9]{1,4}$'))
+        && isOptionalAiStatus(data)
+        && isOptionalAiConfidence(data)
+        && isOptionalText(data, 'aiSummary', 400)
+        && isOptionalBool(data, 'aiPassportValid')
+        && isOptionalBool(data, 'aiSelfieValid')
+        && isOptionalBool(data, 'aiFaceMatch')
+        && isOptionalBool(data, 'aiDetailsMatch')
+        && isOptionalText(data, 'aiExtractedName', 80)
+        && isOptionalText(data, 'aiExtractedCountry', 60)
+        && isOptionalText(data, 'aiExtractedAge', 20)
         && data.submittedAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidReportReason(val) {
+      return val in [
+        'Fake profile / Catfish',
+        'Harassment or abuse',
+        'Inappropriate photos or content',
+        'Scam or spam',
+        'Underage concern',
+        'Other'
+      ];
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reporterUid', 'reporterName', 'reportedUid', 'reportedName',
+          'reason', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterUid', 'reporterName', 'reportedUid', 'reportedName',
+          'reason', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reporterUid)
+        && isValidShortText(data.reporterName, 1, 60)
+        && isValidId(data.reportedUid)
+        && data.reporterUid != data.reportedUid
+        && isValidShortText(data.reportedName, 1, 60)
+        && isValidReportReason(data.reason)
+        && isValidShortText(data.comment, 0, 500)
+        && data.status in ['open', 'reviewed', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLivePlan(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'city', 'country', 'title', 'spot',
+          'category', 'startsInLabel', 'expiresAt', 'photoUrl',
+          'radarAngle', 'radarRadius', 'isActive', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'city', 'country', 'title', 'spot',
+          'category', 'startsInLabel', 'expiresAt', 'photoUrl',
+          'radarAngle', 'radarRadius', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidShortText(data.displayName, 1, 60)
+        && isValidShortText(data.city, 1, 60)
+        && isValidShortText(data.country, 1, 60)
+        && isValidShortText(data.title, 1, 80)
+        && isValidShortText(data.spot, 1, 80)
+        && isValidLivePlanCategory(data.category)
+        && isValidShortText(data.startsInLabel, 0, 40)
+        && isValidShortText(data.expiresAt, 0, 40)
+        && isValidPhotoString(data.photoUrl)
+        && data.radarAngle is int && data.radarAngle >= 0 && data.radarAngle <= 360
+        && data.radarRadius is int && data.radarRadius >= 0 && data.radarRadius <= 100
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSafetyCheckIn(data) {
+      return data.keys().hasAll([
+          'userId', 'matchName', 'location', 'contactName',
+          'contactPhone', 'checkInAt', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'matchName', 'location', 'contactName',
+          'contactPhone', 'checkInAt', 'status', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidShortText(data.matchName, 1, 60)
+        && isValidShortText(data.location, 1, 120)
+        && isValidShortText(data.contactName, 1, 60)
+        && isValidShortText(data.contactPhone, 0, 30)
+        && isValidShortText(data.checkInAt, 0, 40)
+        && data.status in ['active', 'safe', 'alert']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list
+        && val.size() <= maxItems
+        && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidSpeedChat(data) {
+      return data.keys().hasAll([
+          'sessionId', 'hostUid', 'hostName', 'hostCity', 'hostCountry',
+          'hostPhotoUrl', 'hostLanguage', 'hostInterests',
+          'hostVoiceIntroData', 'hostVoiceIntroDuration',
+          'hostLat', 'hostLng',
+          'mood', 'status',
+          'guestUid', 'guestName', 'guestCity', 'guestCountry',
+          'guestPhotoUrl', 'guestLanguage', 'guestInterests',
+          'participants', 'revealedBy', 'likedBy', 'endsAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'hostUid', 'hostName', 'hostCity', 'hostCountry',
+          'hostPhotoUrl', 'hostLanguage', 'hostInterests',
+          'hostVoiceIntroData', 'hostVoiceIntroDuration',
+          'hostLat', 'hostLng',
+          'mood', 'status',
+          'guestUid', 'guestName', 'guestCity', 'guestCountry',
+          'guestPhotoUrl', 'guestLanguage', 'guestInterests',
+          'participants', 'revealedBy', 'likedBy', 'endsAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidMatchId(data.sessionId)
+        && isValidId(data.hostUid)
+        && isValidShortText(data.hostName, 1, 60)
+        && isValidShortText(data.hostCity, 0, 60)
+        && isValidShortText(data.hostCountry, 0, 60)
+        && isValidPhotoString(data.hostPhotoUrl)
+        && isValidShortText(data.hostLanguage, 0, 32)
+        && isValidStringList(data.hostInterests, 8)
+        && data.hostVoiceIntroData is string
+        && data.hostVoiceIntroData.size() <= 160000
+        && (data.hostVoiceIntroData.size() == 0 || data.hostVoiceIntroData.matches('^(data:audio/|https?://).*'))
+        && data.hostVoiceIntroDuration is int && data.hostVoiceIntroDuration >= 0 && data.hostVoiceIntroDuration <= 30
+        && data.hostLat is number && data.hostLat >= -90 && data.hostLat <= 90
+        && data.hostLng is number && data.hostLng >= -180 && data.hostLng <= 180
+        && isValidShortText(data.mood, 1, 24)
+        && data.status in ['waiting', 'pending', 'active', 'ended']
+        && isValidShortText(data.guestUid, 0, 128)
+        && isValidShortText(data.guestName, 0, 60)
+        && isValidShortText(data.guestCity, 0, 60)
+        && isValidShortText(data.guestCountry, 0, 60)
+        && isValidPhotoString(data.guestPhotoUrl)
+        && isValidShortText(data.guestLanguage, 0, 32)
+        && isValidStringList(data.guestInterests, 8)
+        && isValidStringList(data.participants, 2) && data.participants.size() >= 1
+        && data.hostUid in data.participants
+        && isValidStringList(data.revealedBy, 2)
+        && isValidStringList(data.likedBy, 2)
+        && isValidShortText(data.endsAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpeedChatMessage(data) {
+      return data.keys().hasAll(['authorUid', 'text', 'language', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'text', 'language', 'createdAt'])
+        && isValidId(data.authorUid)
+        && data.authorUid == request.auth.uid
+        && isValidShortText(data.text, 1, 500)
+        && isValidShortText(data.language, 2, 32)
+        && data.createdAt is timestamp;
     }
 
     // ---------------------------------------------------------
@@ -361,7 +598,7 @@ service cloud.firestore {
     // ---------------------------------------------------------
     match /users_public/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && existing().isPublic == true;
+      allow list: if (isSignedIn() && existing().isPublic == true) || isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -371,27 +608,43 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(userId)
-        && isOwner(userId)
         && request.resource.data.userId == resource.data.userId
-        && request.resource.data.verified == resource.data.verified
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName', 'age', 'city', 'country', 'continent',
-          'bio', 'intention', 'language', 'photoUrl', 'photos',
-          'interests', 'dailyStatus', 'dailyStatusMood', 'isPublic',
-          'gender', 'interestedIn', 'occupation', 'education', 'religion', 'heightCm',
-          'smoking', 'drinking', 'pets', 'kids', 'zodiac',
-          'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
-          'updatedAt'
-        ])
-        && isValidPublicProfileUpdate(request.resource.data);
-      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+        && (
+          (
+            isOwner(userId)
+            && request.resource.data.verified == resource.data.verified
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'age', 'city', 'country', 'continent',
+              'bio', 'intention', 'language', 'photoUrl', 'photos',
+              'interests', 'dailyStatus', 'dailyStatusMood', 'isPublic',
+              'gender', 'interestedIn', 'occupation', 'education', 'religion', 'heightCm',
+              'smoking', 'drinking', 'pets', 'kids', 'zodiac',
+              'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
+              'timeZone', 'namePronunciation', 'voiceIntroData', 'voiceIntroDuration',
+              'travelCity', 'travelCountry', 'travelContinent', 'travelStartDate', 'travelEndDate',
+              'fastResponder',
+              'updatedAt'
+            ])
+            && isValidPublicProfileUpdate(request.resource.data)
+          )
+          || (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'age', 'city', 'country', 'continent',
+              'bio', 'intention', 'language', 'verified', 'isPublic',
+              'occupation', 'gender', 'updatedAt'
+            ])
+            && isValidPublicProfileUpdate(request.resource.data)
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     match /users_private/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -407,41 +660,54 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(userId)
-        && isOwner(userId)
-        && isValidPrivateAccount(incoming())
         && incoming().userId == existing().userId
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: update language preference
-          incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'updatedAt'])
-          // Action: spend 1 like
-          || (
-            incoming().likesRemaining == existing().likesRemaining - 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['likesRemaining', 'updatedAt'])
+          (
+            isOwner(userId)
+            && isValidPrivateAccount(incoming())
+            && (
+              // Action: update language preference
+              incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'updatedAt'])
+              // Action: spend 1 like
+              || (
+                incoming().likesRemaining == existing().likesRemaining - 1
+                && incoming().diff(existing()).affectedKeys().hasOnly(['likesRemaining', 'updatedAt'])
+              )
+              // Action: spend 1 reveal
+              || (
+                incoming().revealsRemaining == existing().revealsRemaining - 1
+                && incoming().diff(existing()).affectedKeys().hasOnly(['revealsRemaining', 'updatedAt'])
+              )
+              // Action: activate 1 profile boost
+              || (
+                incoming().boostsRemaining == existing().boostsRemaining - 1
+                && incoming().diff(existing()).affectedKeys().hasOnly(['boostsRemaining', 'boostActiveUntil', 'updatedAt'])
+              )
+              // Action: complete simulated purchase (cannot reset firstPurchaseUsed to false)
+              || (
+                incoming().firstPurchaseUsed == true
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'firstPurchaseUsed', 'likesRemaining', 'boostsRemaining',
+                  'revealsRemaining', 'goldTier', 'goldExpiresAt',
+                  'worldwidePassActive', 'updatedAt'
+                ])
+              )
+            )
           )
-          // Action: spend 1 reveal
           || (
-            incoming().revealsRemaining == existing().revealsRemaining - 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['revealsRemaining', 'updatedAt'])
-          )
-          // Action: activate 1 profile boost
-          || (
-            incoming().boostsRemaining == existing().boostsRemaining - 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['boostsRemaining', 'boostActiveUntil', 'updatedAt'])
-          )
-          // Action: complete simulated purchase (cannot reset firstPurchaseUsed to false)
-          || (
-            incoming().firstPurchaseUsed == true
+            isAdmin()
+            && isValidGoldTier(incoming().goldTier)
+            && isValidShortText(incoming().goldExpiresAt, 0, 40)
+            && incoming().worldwidePassActive is bool
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'firstPurchaseUsed', 'likesRemaining', 'boostsRemaining',
-              'revealsRemaining', 'goldTier', 'goldExpiresAt',
-              'worldwidePassActive', 'updatedAt'
+              'goldTier', 'goldExpiresAt', 'worldwidePassActive', 'updatedAt'
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /daily_statuses/{userId} {
@@ -462,7 +728,7 @@ service cloud.firestore {
           'displayName', 'city', 'statusText', 'mood',
           'photoUrl', 'isActive', 'updatedAt'
         ]);
-      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow delete: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     match /swipes/{swipeId} {
@@ -570,33 +836,216 @@ service cloud.firestore {
     }
 
     match /verification_requests/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidVerificationRequest(incoming())
-        && incoming().status == 'pending'
+        && (incoming().status == 'pending' || (isAdmin() && incoming().status in ['verified', 'rejected']))
         && incoming().selfieSubmitted == true
         && incoming().passportSubmitted == true
         && incoming().submittedAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidVerificationRequest(incoming())
         && incoming().userId == existing().userId
-        && incoming().status == 'pending'
-        && incoming().selfieSubmitted == true
-        && incoming().passportSubmitted == true
-        && incoming().submittedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().status == 'pending'
+            && incoming().selfieSubmitted == true
+            && incoming().passportSubmitted == true
+            && incoming().submittedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'selfieSubmitted', 'passportSubmitted',
+              'selfieFileName', 'passportFileName', 'passportLast4',
+              'aiStatus', 'aiConfidence', 'aiSummary',
+              'aiPassportValid', 'aiSelfieValid', 'aiFaceMatch', 'aiDetailsMatch',
+              'aiExtractedName', 'aiExtractedCountry', 'aiExtractedAge',
+              'submittedAt', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'aiStatus', 'aiConfidence', 'aiSummary',
+              'aiPassportValid', 'aiSelfieValid', 'aiFaceMatch', 'aiDetailsMatch',
+              'aiExtractedName', 'aiExtractedCountry', 'aiExtractedAge',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reportedUid == existing().reportedUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /live_plans/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().isActive == true;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLivePlan(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLivePlan(incoming())
+        && incoming().userId == existing().userId
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'selfieSubmitted', 'passportSubmitted',
-          'selfieFileName', 'passportFileName', 'passportLast4',
-          'submittedAt', 'updatedAt'
+          'displayName', 'city', 'country', 'title', 'spot',
+          'category', 'startsInLabel', 'expiresAt', 'photoUrl',
+          'radarAngle', 'radarRadius', 'isActive', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /safety_checkins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidSafetyCheckIn(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidSafetyCheckIn(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'matchName', 'location', 'contactName', 'contactPhone',
+          'checkInAt', 'status', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /speed_chats/{sessionId} {
+      allow get: if isSignedIn() && isValidMatchId(sessionId) && (
+        existing().status == 'waiting'
+        || request.auth.uid in existing().participants
+      );
+      allow list: if isSignedIn() && (
+        existing().status == 'waiting'
+        || request.auth.uid in existing().participants
+      );
+      allow create: if isVerifiedUser()
+        && isValidMatchId(sessionId)
+        && isValidSpeedChat(incoming())
+        && incoming().sessionId == sessionId
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().guestUid == ''
+        && incoming().participants == [request.auth.uid]
+        && incoming().revealedBy.size() == 0
+        && incoming().likedBy.size() == 0
+        && incoming().endsAt == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidMatchId(sessionId)
+        && isValidSpeedChat(incoming())
+        && incoming().sessionId == existing().sessionId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Guest joins an open waiting room (creates pending handshake for host to accept)
+          (
+            existing().status == 'waiting'
+            && incoming().status == 'pending'
+            && existing().hostUid != request.auth.uid
+            && incoming().guestUid == request.auth.uid
+            && incoming().participants.size() == 2
+            && request.auth.uid in incoming().participants
+            && existing().hostUid in incoming().participants
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'guestUid', 'guestName', 'guestCity', 'guestCountry',
+              'guestPhotoUrl', 'guestLanguage', 'guestInterests', 'participants', 'updatedAt'
+            ])
+          )
+          // Host accepts pending guest -> session goes live
+          || (
+            existing().status == 'pending'
+            && existing().hostUid == request.auth.uid
+            && incoming().status == 'active'
+            && incoming().guestUid == existing().guestUid
+            && incoming().participants == existing().participants
+            && incoming().endsAt.size() > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endsAt', 'updatedAt'])
+          )
+          // Host declines OR guest cancels pending request -> back to waiting lobby
+          || (
+            existing().status == 'pending'
+            && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+            && incoming().status == 'waiting'
+            && incoming().guestUid == ''
+            && incoming().participants == [existing().hostUid]
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'guestUid', 'guestName', 'guestCity', 'guestCountry',
+              'guestPhotoUrl', 'guestLanguage', 'guestInterests', 'participants', 'updatedAt'
+            ])
+          )
+          // Active or ended session: participants update reveal, like, or end status
+          || (
+            existing().status in ['active', 'ended']
+            && request.auth.uid in existing().participants
+            && incoming().status in ['active', 'ended']
+            && incoming().guestUid == existing().guestUid
+            && incoming().participants == existing().participants
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'revealedBy', 'likedBy', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidMatchId(sessionId) && (
+        (existing().hostUid == request.auth.uid && existing().status in ['waiting', 'pending'])
+        || (request.auth.uid in existing().participants && existing().status == 'ended')
+      );
+
+      // Master Gate on speed chat messages subcollection
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidMatchId(sessionId)
+          && isValidId(messageId)
+          && request.auth.uid in get(/databases/$(database)/documents/speed_chats/$(sessionId)).data.participants;
+        allow list: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/speed_chats/$(sessionId)).data.participants;
+        allow create: if isVerifiedUser()
+          && isValidMatchId(sessionId)
+          && isValidId(messageId)
+          && isValidSpeedChatMessage(incoming())
+          && incoming().createdAt == request.time
+          && request.auth.uid in get(/databases/$(database)/documents/speed_chats/$(sessionId)).data.participants
+          && get(/databases/$(database)/documents/speed_chats/$(sessionId)).data.status == 'active';
+        allow update: if false;
+        allow delete: if false;
+      }
     }
   }
 }

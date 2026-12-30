@@ -1,14 +1,29 @@
 import { useMemo, useState } from 'react';
-import { Heart, Lock, MapPin, ShieldCheck, X, Zap } from 'lucide-react';
-import { formatDistance, formatInr, computePrice } from '../data/catalog';
+import {
+  CalendarPlus,
+  Clock,
+  Flag,
+  Heart,
+  Lock,
+  MapPin,
+  Plane,
+  ShieldCheck,
+  X,
+  Zap,
+} from 'lucide-react';
+import { formatDistance, formatMoney, computePrice } from '../data/catalog';
+import { formatTripDates, getLocalTimeStatus } from '../lib/timezones';
 import {
   CONTINENTS,
   type Continent,
+  type CurrencyCode,
   type DiscoveryProfile,
+  type LivePlanDoc,
   type PrivateAccountDoc,
   type PublicProfileDoc,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { VoiceIntroButton } from './VoiceIntroButton';
 
 type RadarRange = '10km' | '50km' | 'global' | Continent;
 
@@ -16,18 +31,28 @@ interface RadarMapViewProps {
   profiles: DiscoveryProfile[];
   currentUserPublic: PublicProfileDoc;
   privateAccount: PrivateAccountDoc;
+  currency: CurrencyCode;
+  livePlans: LivePlanDoc[];
+  myLivePlan: LivePlanDoc | null;
   onLike: (profile: DiscoveryProfile) => void;
   onOpenStore: (focusProductId?: string) => void;
   onActivateBoost: () => void;
+  onOpenLivePlanModal: () => void;
+  onReportUser: (target: { userId: string; displayName: string }) => void;
 }
 
 export function RadarMapView({
   profiles,
   currentUserPublic,
   privateAccount,
+  currency,
+  livePlans,
+  myLivePlan,
   onLike,
   onOpenStore,
   onActivateBoost,
+  onOpenLivePlanModal,
+  onReportUser,
 }: RadarMapViewProps) {
   const [range, setRange] = useState<RadarRange>('global');
   const [selectedId, setSelectedId] = useState<string>(profiles[0]?.id || '');
@@ -51,12 +76,32 @@ export function RadarMapView({
   const selectedProfile =
     visiblePins.find((p) => p.id === selectedId) || visiblePins[0] || null;
 
+  const activePlansMap = useMemo(() => {
+    const map: Record<string, LivePlanDoc> = {};
+    for (const plan of livePlans) {
+      if (plan.isActive) map[plan.userId] = plan;
+    }
+    return map;
+  }, [livePlans]);
+
+  const selectedPlan = selectedProfile ? activePlansMap[selectedProfile.id] : undefined;
+  const selectedTime = selectedProfile
+    ? getLocalTimeStatus(
+        selectedProfile.city,
+        selectedProfile.country,
+        selectedProfile.timeZone,
+        currentUserPublic.city,
+        currentUserPublic.country,
+        currentUserPublic.timeZone,
+      )
+    : null;
+
   const boostActive = useMemo(() => {
     if (!privateAccount.boostActiveUntil) return false;
     return new Date(privateAccount.boostActiveUntil).getTime() > Date.now();
   }, [privateAccount.boostActiveUntil]);
 
-  const passPrice = computePrice(999, !privateAccount.firstPurchaseUsed);
+  const passPrice = computePrice(currency === 'USD' ? 10 : 199, !privateAccount.firstPurchaseUsed);
 
   const rangeOptions: Array<{ id: RadarRange; label: string; locked?: boolean }> = [
     { id: '10km', label: '10 km' },
@@ -69,19 +114,31 @@ export function RadarMapView({
     })),
   ];
 
+  const activeLivePlans = livePlans.filter((p) => p.isActive);
+
   return (
     <div className="space-y-5">
       {/* Header & Range / Continent Controls */}
       <div className="space-y-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-[#f5f2fa]">
-            Find friends nearby
-          </h2>
-          <p className="text-xs text-[#a199b5] tabular-nums">
-            {isLockedRange && isContinentRange
-              ? `Unlock ${range} to see pins · ${currentUserPublic.city}, ${currentUserPublic.country}`
-              : `${visiblePins.length} ${visiblePins.length === 1 ? 'pin' : 'pins'} visible${isContinentRange ? ` in ${range}` : ''} · ${currentUserPublic.city}, ${currentUserPublic.country}`}
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#f5f2fa]">
+              Find friends nearby
+            </h2>
+            <p className="text-xs text-[#a199b5] tabular-nums">
+              {isLockedRange && isContinentRange
+                ? `Unlock ${range} to see pins · ${currentUserPublic.city}, ${currentUserPublic.country}`
+                : `${visiblePins.length} ${visiblePins.length === 1 ? 'pin' : 'pins'} visible${isContinentRange ? ` in ${range}` : ''} · ${activeLivePlans.length} live plans · ${currentUserPublic.city}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenLivePlanModal}
+            className="min-h-[42px] px-4 rounded-xl bg-fuchsia-500/18 hover:bg-fuchsia-500/28 border border-fuchsia-400/35 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <CalendarPlus className="w-4 h-4 text-fuchsia-300" />
+            <span>{myLivePlan?.isActive ? 'Edit my live plan' : 'Pin a live plan'}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -104,6 +161,54 @@ export function RadarMapView({
             );
           })}
         </div>
+
+        {/* Happening Right Now Strip */}
+        {activeLivePlans.length > 0 && (
+          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {activeLivePlans.map((plan) => {
+              const isMine = plan.userId === currentUserPublic.userId;
+              const isSelected = selectedProfile?.id === plan.userId;
+              return (
+                <button
+                  key={plan.userId}
+                  type="button"
+                  onClick={() => {
+                    if (isMine) {
+                      onOpenLivePlanModal();
+                    } else {
+                      setSelectedId(plan.userId);
+                    }
+                  }}
+                  className={`shrink-0 text-left rounded-2xl p-3 border transition-colors min-w-[215px] max-w-[250px] flex items-center gap-2.5 ${
+                    isSelected
+                      ? 'bg-fuchsia-500/18 border-fuchsia-400/50'
+                      : 'bg-white/5 border-white/10 hover:bg-white/8'
+                  }`}
+                >
+                  <AvatarPortrait
+                    src={plan.photoUrl}
+                    alt={plan.displayName}
+                    initials={plan.displayName.slice(0, 2).toUpperCase()}
+                    fallbackGradient="linear-gradient(135deg, #f43f7a, #7e22ce)"
+                    className="w-10 h-10 rounded-full shrink-0 border border-white/15"
+                    showMonogramSize="sm"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {plan.title}
+                    </p>
+                    <p className="text-[11px] text-[#b5a7c8] truncate">
+                      {isMine ? 'Your plan' : plan.displayName} · {plan.spot}
+                    </p>
+                    <p className="text-[10px] text-fuchsia-300 truncate">
+                      {plan.category} · {plan.startsInLabel}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Radar Stage + Selected Pin Card */}
@@ -194,6 +299,7 @@ export function RadarMapView({
               const leftPct = 50 + radiusPct * Math.cos(rad);
               const topPct = 50 + radiusPct * Math.sin(rad);
               const isSelected = selectedProfile?.id === profile.id;
+              const hasLivePlan = Boolean(activePlansMap[profile.id]);
 
               return (
                 <button
@@ -201,26 +307,38 @@ export function RadarMapView({
                   type="button"
                   onClick={() => setSelectedId(profile.id)}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  aria-label={`Select ${profile.displayName} in ${profile.city}`}
+                  aria-label={`Select ${profile.displayName} in ${profile.city}${hasLivePlan ? ' (live plan active)' : ''}`}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 z-30 group transition-transform duration-200 focus:outline-none ${
                     isSelected ? 'scale-115 z-40' : 'hover:scale-110'
                   }`}
                 >
-                  <div
-                    className={`rounded-full p-0.5 shadow-xl transition-all ${
-                      isSelected
-                        ? 'w-14 h-14 rose-violet-gradient ring-4 ring-rose-500/25'
-                        : 'w-11 h-11 bg-white/30 group-hover:bg-rose-400/70'
-                    }`}
-                  >
-                    <AvatarPortrait
-                      src={profile.photoUrl}
-                      alt={profile.displayName}
-                      initials={profile.initials}
-                      fallbackGradient={profile.fallbackGradient}
-                      className="w-full h-full rounded-full border-2 border-[#0e0b16]"
-                      showMonogramSize="sm"
-                    />
+                  <div className="relative">
+                    <div
+                      className={`rounded-full p-0.5 shadow-xl transition-all ${
+                        isSelected
+                          ? 'w-14 h-14 rose-violet-gradient ring-4 ring-rose-500/25'
+                          : hasLivePlan
+                            ? 'w-12 h-12 bg-gradient-to-tr from-fuchsia-400 to-amber-300'
+                            : 'w-11 h-11 bg-white/30 group-hover:bg-rose-400/70'
+                      }`}
+                    >
+                      <AvatarPortrait
+                        src={profile.photoUrl}
+                        alt={profile.displayName}
+                        initials={profile.initials}
+                        fallbackGradient={profile.fallbackGradient}
+                        className="w-full h-full rounded-full border-2 border-[#0e0b16]"
+                        showMonogramSize="sm"
+                      />
+                    </div>
+                    {hasLivePlan && (
+                      <span
+                        title="Live plan active"
+                        className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 border-2 border-[#0e0b16] flex items-center justify-center text-[9px] font-bold text-[#0e0b16]"
+                      >
+                        !
+                      </span>
+                    )}
                   </div>
                   <span
                     className={`block mt-1 mx-auto text-[10px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap transition-opacity ${
@@ -259,12 +377,12 @@ export function RadarMapView({
           {isLockedRange && (
             <button
               type="button"
-              onClick={() => onOpenStore('worldwide_pass_999')}
+              onClick={() => onOpenStore()}
               className="absolute bottom-4 right-4 min-h-[42px] px-3.5 rounded-xl rose-violet-gradient text-xs font-medium text-white inline-flex items-center gap-1.5 shadow-lg tabular-nums"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>
-                Unlock {range === 'global' ? 'global pins' : range} · {formatInr(passPrice.final)}
+                Unlock {range === 'global' ? 'global pins' : range} · from {formatMoney(passPrice.final, currency)}/wk
               </span>
             </button>
           )}
@@ -293,17 +411,64 @@ export function RadarMapView({
                     )}
                   </div>
                   <p className="text-xs text-white/80 tabular-nums flex items-center gap-1.5 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                    <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                     <span>
                       {selectedProfile.city}, {selectedProfile.country} ·{' '}
                       {formatDistance(selectedProfile.distanceKm)}
                     </span>
                   </p>
+                  {selectedTime && (
+                    <p className="text-[11px] text-white/75 tabular-nums flex items-center gap-1.5 mt-1">
+                      <Clock className="w-3 h-3 text-violet-300 shrink-0" />
+                      <span>
+                        {selectedTime.localTime} ({selectedTime.offsetDiffLabel}) ·{' '}
+                        {selectedTime.availabilityLabel} · {selectedTime.overlapWindow}
+                      </span>
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                 <div className="space-y-3">
+                  {selectedPlan && (
+                    <div className="bg-fuchsia-500/12 border border-fuchsia-400/30 rounded-2xl p-3 space-y-0.5">
+                      <p className="text-[11px] font-semibold text-fuchsia-200">
+                        Live plan · {selectedPlan.category} · {selectedPlan.startsInLabel}
+                      </p>
+                      <p className="text-xs font-medium text-white">
+                        {selectedPlan.title}
+                      </p>
+                      <p className="text-[11px] text-[#c7bad9]">{selectedPlan.spot}</p>
+                    </div>
+                  )}
+
+                  {selectedProfile.travelCity && (
+                    <div className="flex items-center gap-1.5 text-xs text-amber-200/95">
+                      <Plane className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>
+                        Visiting {selectedProfile.travelCity}
+                        {selectedProfile.travelCountry ? `, ${selectedProfile.travelCountry}` : ''}
+                        {selectedProfile.travelStartDate
+                          ? ` · ${formatTripDates(selectedProfile.travelStartDate, selectedProfile.travelEndDate)}`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {(selectedProfile.voiceIntroData ||
+                    selectedProfile.voiceIntroScript ||
+                    selectedProfile.namePronunciation) && (
+                    <VoiceIntroButton
+                      displayName={selectedProfile.displayName}
+                      city={selectedProfile.city}
+                      pronunciation={selectedProfile.namePronunciation}
+                      audioData={selectedProfile.voiceIntroData}
+                      script={selectedProfile.voiceIntroScript}
+                      durationSec={selectedProfile.voiceIntroDuration}
+                    />
+                  )}
+
                   {selectedProfile.dailyStatus && (
                     <div className="bg-white/5 border border-white/10 rounded-2xl p-3 text-xs text-rose-100 leading-relaxed">
                       <span className="font-semibold text-rose-300">
@@ -322,6 +487,7 @@ export function RadarMapView({
                       selectedProfile.education,
                       selectedProfile.heightCm ? `${selectedProfile.heightCm} cm` : '',
                       selectedProfile.religion,
+                      selectedProfile.fastResponder ? 'Fast responder' : '',
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -368,6 +534,20 @@ export function RadarMapView({
                     <span>Like {selectedProfile.displayName}</span>
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReportUser({
+                      userId: selectedProfile.id,
+                      displayName: selectedProfile.displayName,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs text-[#9286a8] hover:text-rose-300 transition-colors pt-1"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>Report {selectedProfile.displayName}</span>
+                </button>
               </div>
             </div>
           ) : isLockedRange && isContinentRange ? (
@@ -379,14 +559,14 @@ export function RadarMapView({
                 Explore {range}
               </h3>
               <p className="text-xs text-[#a199b5] leading-relaxed">
-                Unlock all 6 continents with the Worldwide Pass or Cupid Gold to view pins across {range}.
+                Get Cupid Plus to unlock all 6 continents and view pins across {range}.
               </p>
               <button
                 type="button"
-                onClick={() => onOpenStore('worldwide_pass_999')}
+                onClick={() => onOpenStore()}
                 className="rose-violet-gradient min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white tabular-nums"
               >
-                Unlock · {formatInr(passPrice.final)}
+                View Plus plans · from {formatMoney(passPrice.final, currency)}/wk
               </button>
             </div>
           ) : (

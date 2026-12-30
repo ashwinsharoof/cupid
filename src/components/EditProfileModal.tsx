@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
-import { Camera, Link2, Plus, Save, Star, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Link2, Mic, Plane, Plus, Save, Square, Star, Trash2, X } from 'lucide-react';
+import { recordVoiceClip } from '../lib/voiceIntro';
 import { AvatarPortrait } from './AvatarPortrait';
+import { VoiceIntroButton } from './VoiceIntroButton';
 import {
   CONTINENTS,
   DRINKING_OPTIONS,
@@ -49,7 +51,38 @@ export interface EditProfilePayload {
   motherTongue: string;
   promptQuestion: string;
   promptAnswer: string;
+  timeZone: string;
+  namePronunciation: string;
+  voiceIntroData: string;
+  voiceIntroDuration: number;
+  travelCity: string;
+  travelCountry: string;
+  travelContinent: Continent | '';
+  travelStartDate: string;
+  travelEndDate: string;
 }
+
+const COMMON_TIME_ZONES = [
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Bangkok',
+  'Asia/Tokyo',
+  'Asia/Seoul',
+  'Europe/London',
+  'Europe/Lisbon',
+  'Europe/Madrid',
+  'Europe/Paris',
+  'Europe/Rome',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Toronto',
+  'America/Los_Angeles',
+  'America/Sao_Paulo',
+  'Africa/Johannesburg',
+  'Australia/Sydney',
+  'Australia/Melbourne',
+];
 
 const MAX_PHOTO_DATA_URL_LEN = 125000;
 
@@ -166,7 +199,73 @@ export function EditProfileModal({
     profile.promptQuestion || PROMPT_QUESTIONS[0],
   );
   const [promptAnswer, setPromptAnswer] = useState(profile.promptAnswer || '');
+
+  const [timeZone, setTimeZone] = useState(
+    profile.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata',
+  );
+  const [namePronunciation, setNamePronunciation] = useState(profile.namePronunciation || '');
+  const [voiceIntroData, setVoiceIntroData] = useState(profile.voiceIntroData || '');
+  const [voiceIntroDuration, setVoiceIntroDuration] = useState(profile.voiceIntroDuration || 0);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef<{ stop: () => void } | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+
+  const [travelCity, setTravelCity] = useState(profile.travelCity || '');
+  const [travelCountry, setTravelCountry] = useState(profile.travelCountry || '');
+  const [travelContinent, setTravelContinent] = useState<Continent | ''>(
+    profile.travelContinent || '',
+  );
+  const [travelStartDate, setTravelStartDate] = useState(profile.travelStartDate || '');
+  const [travelEndDate, setTravelEndDate] = useState(profile.travelEndDate || '');
+
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      recorderRef.current?.stop();
+    };
+  }, []);
+
+  const handleToggleVoiceRecord = async () => {
+    if (recordingVoice) {
+      recorderRef.current?.stop();
+      recorderRef.current = null;
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      setRecordingVoice(false);
+      return;
+    }
+
+    setError(null);
+    setRecordSeconds(0);
+    try {
+      const session = await recordVoiceClip(12);
+      recorderRef.current = session;
+      setRecordingVoice(true);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => Math.min(12, s + 1));
+      }, 1000);
+
+      const result = await session.promise;
+      setVoiceIntroData(result.dataUrl);
+      setVoiceIntroDuration(result.durationSec);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not record audio. Check mic permission.',
+      );
+    } finally {
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      recorderRef.current = null;
+      setRecordingVoice(false);
+    }
+  };
 
   const openPhotoPicker = (replaceIdx: number | null) => {
     replaceIndexRef.current = replaceIdx;
@@ -317,6 +416,17 @@ export function EditProfileModal({
       motherTongue: motherTongue.trim().slice(0, LIMITS.motherTongueMax),
       promptQuestion: promptAnswer.trim() ? promptQuestion.slice(0, 100) : '',
       promptAnswer: promptAnswer.trim().slice(0, LIMITS.promptAnswerMax),
+      timeZone: timeZone.trim().slice(0, LIMITS.timeZoneMax),
+      namePronunciation: namePronunciation.trim().slice(0, LIMITS.pronunciationMax),
+      voiceIntroData: voiceIntroData.slice(0, LIMITS.voiceIntroMax),
+      voiceIntroDuration: voiceIntroData
+        ? Math.min(LIMITS.voiceDurationMax, Math.max(0, Math.round(voiceIntroDuration)))
+        : 0,
+      travelCity: travelCity.trim().slice(0, LIMITS.cityMax),
+      travelCountry: travelCountry.trim().slice(0, LIMITS.countryMax),
+      travelContinent: travelCity.trim() ? travelContinent : '',
+      travelStartDate: travelCity.trim() ? travelStartDate.slice(0, 10) : '',
+      travelEndDate: travelCity.trim() ? travelEndDate.slice(0, 10) : '',
     });
   };
 
@@ -897,6 +1007,192 @@ export function EditProfileModal({
                   ))}
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* Voice Intro & Name Pronunciation */}
+          <section className="space-y-3.5 pt-5 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-semibold text-white">
+                  Voice intro &amp; pronunciation
+                </h3>
+                <p className="text-[11px] text-[#a199b5]">
+                  Record up to 12 seconds so matches hear your voice before saying hello.
+                </p>
+              </div>
+              {voiceIntroData && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceIntroData('');
+                    setVoiceIntroDuration(0);
+                  }}
+                  className="text-xs text-rose-300 hover:text-rose-200 whitespace-nowrap"
+                >
+                  Clear clip
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleToggleVoiceRecord}
+                className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                  recordingVoice
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/35 text-white'
+                }`}
+              >
+                {recordingVoice ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 fill-white" />
+                    <span className="tabular-nums">Stop recording ({recordSeconds}s / 12s)</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4 text-fuchsia-300" />
+                    <span>{voiceIntroData ? 'Re-record voice intro' : 'Record voice intro'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {(voiceIntroData || namePronunciation.trim()) && (
+              <VoiceIntroButton
+                displayName={displayName || profile.displayName}
+                city={city || profile.city}
+                pronunciation={namePronunciation.trim()}
+                audioData={voiceIntroData || undefined}
+                durationSec={voiceIntroDuration || undefined}
+              />
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">
+                  How to pronounce your name
+                </span>
+                <input
+                  type="text"
+                  value={namePronunciation}
+                  onChange={(e) => setNamePronunciation(e.target.value)}
+                  maxLength={LIMITS.pronunciationMax}
+                  placeholder="e.g. Ah-nahn-yah"
+                  className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white placeholder:text-[#766d8c] focus:outline-none focus:border-rose-400/70"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Your time zone</span>
+                <select
+                  value={timeZone}
+                  onChange={(e) => setTimeZone(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl bg-[#161022] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-rose-400/70"
+                >
+                  {!COMMON_TIME_ZONES.includes(timeZone) && timeZone && (
+                    <option value={timeZone}>{timeZone}</option>
+                  )}
+                  {COMMON_TIME_ZONES.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          {/* Travel Mode & Upcoming Trip */}
+          <section className="space-y-3.5 pt-5 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Plane className="w-4 h-4 text-amber-300" />
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-white">
+                    Travel mode &amp; upcoming trip
+                  </h3>
+                  <p className="text-[11px] text-[#a199b5]">
+                    Share where you are heading next to match with locals before you land.
+                  </p>
+                </div>
+              </div>
+              {(travelCity || travelCountry || travelStartDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTravelCity('');
+                    setTravelCountry('');
+                    setTravelContinent('');
+                    setTravelStartDate('');
+                    setTravelEndDate('');
+                  }}
+                  className="text-xs text-rose-300 hover:text-rose-200 whitespace-nowrap"
+                >
+                  Clear trip
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Destination city</span>
+                <input
+                  type="text"
+                  value={travelCity}
+                  onChange={(e) => setTravelCity(e.target.value)}
+                  maxLength={LIMITS.cityMax}
+                  placeholder="e.g. Kyoto"
+                  className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white placeholder:text-[#766d8c] focus:outline-none focus:border-rose-400/70"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Country</span>
+                <input
+                  type="text"
+                  value={travelCountry}
+                  onChange={(e) => setTravelCountry(e.target.value)}
+                  maxLength={LIMITS.countryMax}
+                  placeholder="e.g. Japan"
+                  className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white placeholder:text-[#766d8c] focus:outline-none focus:border-rose-400/70"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Region</span>
+                <select
+                  value={travelContinent}
+                  onChange={(e) => setTravelContinent(e.target.value as Continent | '')}
+                  className="w-full min-h-[42px] rounded-xl bg-[#161022] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-rose-400/70"
+                >
+                  <option value="">Select region</option>
+                  {CONTINENTS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Arrival date</span>
+                <input
+                  type="date"
+                  value={travelStartDate}
+                  onChange={(e) => setTravelStartDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-rose-400/70"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[#a199b5]">Departure date</span>
+                <input
+                  type="date"
+                  value={travelEndDate}
+                  onChange={(e) => setTravelEndDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-rose-400/70"
+                />
+              </label>
             </div>
           </section>
 

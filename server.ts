@@ -805,6 +805,20 @@ Check carefully:
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) return next();
+        const code = result.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR WebSocket disabled in middleware mode */',
+        );
+        res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
+        res.send(code);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');

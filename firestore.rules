@@ -99,6 +99,49 @@ service cloud.firestore {
       return !('interestedIn' in data) || data.interestedIn in ['Male', 'Female', 'Everyone'];
     }
 
+    function isOptionalFirstThreeDates(data) {
+      return !('firstThreeDates' in data) || (
+        data.firstThreeDates is list
+        && data.firstThreeDates.size() <= 3
+        && (data.firstThreeDates.size() == 0 || (data.firstThreeDates[0] is string && data.firstThreeDates[0].size() <= 40))
+      );
+    }
+
+    function isOptionalRhythmStyle(data) {
+      return !('rhythmStyle' in data) || data.rhythmStyle in ['', 'Morning person', 'Night owl', 'Flexible'];
+    }
+
+    function isOptionalSocialEnergy(data) {
+      return !('socialEnergy' in data) || data.socialEnergy in ['', 'Cozy & quiet', 'Balanced', 'Social & lively'];
+    }
+
+    function isOptionalPlanningStyle(data) {
+      return !('planningStyle' in data) || data.planningStyle in ['', 'Spontaneous', 'Go with flow', 'Planner'];
+    }
+
+    function isValidVouchRelationship(val) {
+      return val in ['Best friend', 'Sibling', 'College mate', 'Colleague', 'Travel buddy', 'Family'];
+    }
+
+    function isValidVouch(data) {
+      return data.keys().hasAll([
+          'targetUid', 'targetName', 'authorUid', 'authorName',
+          'relationship', 'quote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'targetUid', 'targetName', 'authorUid', 'authorName',
+          'relationship', 'quote', 'createdAt'
+        ])
+        && isValidId(data.targetUid)
+        && isValidShortText(data.targetName, 1, 60)
+        && isValidId(data.authorUid)
+        && data.authorUid != data.targetUid
+        && isValidShortText(data.authorName, 1, 60)
+        && isValidVouchRelationship(data.relationship)
+        && isValidShortText(data.quote, 10, 220)
+        && data.createdAt is timestamp;
+    }
+
     function isOptionalAudioData(data) {
       return !('voiceIntroData' in data) || (
         data.voiceIntroData is string
@@ -148,7 +191,7 @@ service cloud.firestore {
           'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
           'timeZone', 'namePronunciation', 'voiceIntroData', 'voiceIntroDuration',
           'travelCity', 'travelCountry', 'travelContinent', 'travelStartDate', 'travelEndDate',
-          'fastResponder',
+          'fastResponder', 'firstThreeDates', 'rhythmStyle', 'socialEnergy', 'planningStyle',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
@@ -194,6 +237,10 @@ service cloud.firestore {
         && isOptionalText(data, 'travelStartDate', 20)
         && isOptionalText(data, 'travelEndDate', 20)
         && isOptionalBool(data, 'fastResponder')
+        && isOptionalFirstThreeDates(data)
+        && isOptionalRhythmStyle(data)
+        && isOptionalSocialEnergy(data)
+        && isOptionalPlanningStyle(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -241,6 +288,10 @@ service cloud.firestore {
         && isOptionalText(data, 'travelStartDate', 20)
         && isOptionalText(data, 'travelEndDate', 20)
         && isOptionalBool(data, 'fastResponder')
+        && isOptionalFirstThreeDates(data)
+        && isOptionalRhythmStyle(data)
+        && isOptionalSocialEnergy(data)
+        && isOptionalPlanningStyle(data)
         && data.updatedAt is timestamp;
     }
 
@@ -624,7 +675,7 @@ service cloud.firestore {
               'spokenLanguages', 'motherTongue', 'promptQuestion', 'promptAnswer',
               'timeZone', 'namePronunciation', 'voiceIntroData', 'voiceIntroDuration',
               'travelCity', 'travelCountry', 'travelContinent', 'travelStartDate', 'travelEndDate',
-              'fastResponder',
+              'fastResponder', 'firstThreeDates', 'rhythmStyle', 'socialEnergy', 'planningStyle',
               'updatedAt'
             ])
             && isValidPublicProfileUpdate(request.resource.data)
@@ -1046,6 +1097,24 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+    }
+
+    match /vouches/{vouchId} {
+      allow get: if isSignedIn() && isValidId(vouchId);
+      allow list: if isSignedIn();
+      allow create: if isVerifiedUser()
+        && isValidId(vouchId)
+        && isValidVouch(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(vouchId)
+        && (
+          existing().targetUid == request.auth.uid
+          || existing().authorUid == request.auth.uid
+          || isAdmin()
+        );
     }
   }
 }

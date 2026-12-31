@@ -51,6 +51,10 @@
         "travelStartDate": { "type": "string", "maxLength": 20 },
         "travelEndDate": { "type": "string", "maxLength": 20 },
         "fastResponder": { "type": "boolean" },
+        "firstThreeDates": { "type": "array" },
+        "rhythmStyle": { "type": "string", "enum": ["", "Morning person", "Night owl", "Flexible"] },
+        "socialEnergy": { "type": "string", "enum": ["", "Cozy & quiet", "Balanced", "Social & lively"] },
+        "planningStyle": { "type": "string", "enum": ["", "Spontaneous", "Go with flow", "Planner"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -308,6 +312,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorUid", "text", "language", "createdAt"]
+    },
+    "Vouch": {
+      "title": "Vouch",
+      "description": "Immutable friend vouch quote attached to a user profile.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "relationship": { "type": "string", "enum": ["Best friend", "Sibling", "College mate", "Colleague", "Travel buddy", "Family"] },
+        "quote": { "type": "string", "minLength": 10, "maxLength": 220 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "targetName", "authorUid", "authorName", "relationship", "quote", "createdAt"]
     }
   },
   "firestore": {
@@ -366,6 +385,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/Report" },
       "description": "User reports reviewed and resolved by admins."
+    },
+    "/vouches/{vouchId}": {
+      "schema": { "$ref": "#/entities/Vouch" },
+      "description": "Friend vouch quotes verifying character on user profiles."
     }
   }
 }

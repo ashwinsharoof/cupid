@@ -10,6 +10,7 @@ import {
   Globe2,
   GraduationCap,
   Heart,
+  HeartHandshake,
   Languages,
   Lock,
   MapPin,
@@ -35,9 +36,12 @@ import {
   type DiscoveryProfile,
   type InterestedIn,
   type PrivateAccountDoc,
+  type PublicProfileDoc,
+  type VouchDoc,
   matchesInterestedIn as matchesGenderPreference,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { FirstThreeDatesCard } from './FirstThreeDatesCard';
 import { VoiceIntroButton } from './VoiceIntroButton';
 
 export interface DiscoverFilters {
@@ -80,6 +84,8 @@ interface DiscoverViewProps {
   profiles: DiscoveryProfile[];
   swipedIds: Record<string, 'like' | 'pass' | 'superlike'>;
   privateAccount: PrivateAccountDoc;
+  currentUserProfile?: PublicProfileDoc | null;
+  vouchesByUid?: Record<string, VouchDoc[]>;
   currency: CurrencyCode;
   defaultInterestedIn?: InterestedIn;
   onLike: (profile: DiscoveryProfile) => void;
@@ -95,6 +101,8 @@ export function DiscoverView({
   profiles,
   swipedIds,
   privateAccount,
+  currentUserProfile,
+  vouchesByUid = {},
   currency,
   defaultInterestedIn = 'Everyone',
   onLike,
@@ -1051,6 +1059,35 @@ export function DiscoverView({
                     <p className="text-sm text-white leading-relaxed">
                       {selectedProfile.promptAnswer}
                     </p>
+                  </div>
+                )}
+
+                <FirstThreeDatesCard
+                  profile={selectedProfile}
+                  currentUserProfile={currentUserProfile}
+                />
+
+                {vouchesByUid[selectedProfile.id]?.length > 0 && (
+                  <div className="bg-emerald-500/8 border border-emerald-400/25 rounded-2xl p-4 space-y-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
+                      <HeartHandshake className="w-4 h-4" />
+                      <span>Friend vouches ({vouchesByUid[selectedProfile.id].length})</span>
+                    </div>
+                    <div className="space-y-2">
+                      {vouchesByUid[selectedProfile.id].slice(0, 3).map((v, i) => (
+                        <div
+                          key={v.id || i}
+                          className="rounded-xl bg-[#0e0717]/80 border border-white/8 p-3 space-y-1"
+                        >
+                          <p className="text-xs text-white/95 leading-relaxed">
+                            &ldquo;{v.quote}&rdquo;
+                          </p>
+                          <p className="text-[10px] text-emerald-300/90 font-medium">
+                            — {v.authorName} · {v.relationship}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 

@@ -5,10 +5,12 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Copy,
   Crown,
   Edit3,
   Globe2,
   GraduationCap,
+  HeartHandshake,
   LogOut,
   Plane,
   Plus,
@@ -18,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserCog,
 } from 'lucide-react';
 import { formatMoney } from '../data/catalog';
@@ -31,8 +34,10 @@ import {
   type PurchaseDoc,
   type SafetyCheckInDoc,
   type VerificationRequestDoc,
+  type VouchDoc,
 } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { FirstThreeDatesCard } from './FirstThreeDatesCard';
 import { NotificationSettingsCard } from './NotificationSettingsCard';
 import { VoiceIntroButton } from './VoiceIntroButton';
 
@@ -43,11 +48,14 @@ interface ProfileViewProps {
   verificationRequest: VerificationRequestDoc | null;
   myLivePlan: LivePlanDoc | null;
   safetyCheckIn: SafetyCheckInDoc | null;
+  myVouches: VouchDoc[];
   onOpenEditProfile: () => void;
+  onOpenFirstThreeDates: () => void;
   onOpenVerification: () => void;
   onOpenStatusComposer: () => void;
   onOpenLivePlanModal: () => void;
   onOpenSafetyCheckIn: () => void;
+  onDeleteVouch: (vouchId: string) => Promise<void>;
   onUpdateLanguage: (language: string) => void;
   onUpdateBio: (bio: string) => void;
   onOpenStore: () => void;
@@ -62,11 +70,14 @@ export function ProfileView({
   verificationRequest,
   myLivePlan,
   safetyCheckIn,
+  myVouches,
   onOpenEditProfile,
+  onOpenFirstThreeDates,
   onOpenVerification,
   onOpenStatusComposer,
   onOpenLivePlanModal,
   onOpenSafetyCheckIn,
+  onDeleteVouch,
   onUpdateLanguage,
   onUpdateBio,
   onOpenStore,
@@ -75,6 +86,16 @@ export function ProfileView({
 }: ProfileViewProps) {
   const [editingBio, setEditingBio] = useState(false);
   const [bioDraft, setBioDraft] = useState(publicProfile.bio);
+
+  const handleCopyVouchLink = async () => {
+    const url = `${window.location.origin}/vouch?uid=${encodeURIComponent(publicProfile.userId)}&name=${encodeURIComponent(publicProfile.displayName)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      onNotifyToast('Friend vouch link copied — send it to a trusted friend');
+    } catch {
+      onNotifyToast('Share this page: /vouch?uid=' + publicProfile.userId);
+    }
+  };
 
   const handleSaveBio = () => {
     onUpdateBio(bioDraft.trim().slice(0, LIMITS.bioMax));
@@ -599,6 +620,70 @@ export function ProfileView({
             <p className="text-sm text-[#f5f2fa] leading-relaxed">
               {publicProfile.promptAnswer}
             </p>
+          </div>
+        )}
+      </div>
+
+      {/* First 3 Dates Compatibility Card */}
+      <FirstThreeDatesCard
+        profile={publicProfile}
+        title="Your First 3 Dates"
+        onEdit={onOpenFirstThreeDates}
+      />
+
+      {/* Friend Vouches Card */}
+      <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-emerald-300">
+              <HeartHandshake className="w-4 h-4" />
+              <h3 className="font-display text-base font-bold text-white">
+                Friend vouches ({myVouches.length})
+              </h3>
+            </div>
+            <p className="text-xs text-[#a199b5]">
+              Share your private link so real friends can leave a short vouch quote on your profile.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyVouchLink()}
+            className="min-h-[40px] px-4 rounded-xl bg-emerald-500/16 hover:bg-emerald-500/24 border border-emerald-400/35 text-xs font-semibold text-emerald-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy vouch link</span>
+          </button>
+        </div>
+
+        {myVouches.length === 0 ? (
+          <div className="rounded-2xl bg-white/4 border border-dashed border-white/15 p-4 text-xs text-[#a199b5]">
+            No vouches yet. Profiles with even one vouch from a best friend or sibling earn far higher trust.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {myVouches.map((vouch) => (
+              <div
+                key={vouch.id}
+                className="rounded-2xl bg-emerald-500/8 border border-emerald-400/25 p-4 flex items-start justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm text-white leading-relaxed">&ldquo;{vouch.quote}&rdquo;</p>
+                  <p className="text-xs text-emerald-300 font-medium">
+                    — {vouch.authorName} · {vouch.relationship}
+                  </p>
+                </div>
+                {vouch.id && (
+                  <button
+                    type="button"
+                    onClick={() => void onDeleteVouch(vouch.id!)}
+                    aria-label={`Delete vouch from ${vouch.authorName}`}
+                    className="min-h-[34px] min-w-[34px] rounded-lg text-[#9e91b5] hover:bg-rose-500/20 hover:text-rose-200 flex items-center justify-center shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

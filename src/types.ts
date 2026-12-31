@@ -176,11 +176,63 @@ export const LIMITS = {
   safetyLocationMax: 120,
   safetyPhoneMax: 30,
   reportCommentMax: 500,
+  vouchQuoteMax: 220,
+  firstThreeDatesMax: 3,
   ageMin: 18,
   ageMax: 99,
   heightMin: 120,
   heightMax: 230,
 };
+
+export const ACTIVE_CHAT_CAP_FREE = 5;
+
+export const VOUCH_RELATIONSHIPS = [
+  'Best friend',
+  'Sibling',
+  'College mate',
+  'Colleague',
+  'Travel buddy',
+  'Family',
+] as const;
+
+export type VouchRelationship = (typeof VOUCH_RELATIONSHIPS)[number];
+
+export interface VouchDoc {
+  id?: string;
+  targetUid: string;
+  targetName: string;
+  authorUid: string;
+  authorName: string;
+  relationship: VouchRelationship;
+  quote: string;
+  createdAt?: unknown;
+}
+
+export const RHYTHM_STYLE_OPTIONS = ['Morning person', 'Night owl', 'Flexible'] as const;
+export type RhythmStyle = (typeof RHYTHM_STYLE_OPTIONS)[number];
+
+export const SOCIAL_ENERGY_OPTIONS = ['Cozy & quiet', 'Balanced', 'Social & lively'] as const;
+export type SocialEnergy = (typeof SOCIAL_ENERGY_OPTIONS)[number];
+
+export const PLANNING_STYLE_OPTIONS = ['Spontaneous', 'Go with flow', 'Planner'] as const;
+export type PlanningStyle = (typeof PLANNING_STYLE_OPTIONS)[number];
+
+export const FIRST_DATE_CARDS = [
+  { id: 'coffee_walk', label: 'Specialty coffee walk', category: 'Chill' },
+  { id: 'street_food', label: 'Street food crawl', category: 'Foodie' },
+  { id: 'sunset_view', label: 'Sunset viewpoint', category: 'Scenic' },
+  { id: 'indie_film', label: 'Indie film & gelato', category: 'Cozy' },
+  { id: 'art_gallery', label: 'Art gallery hop', category: 'Culture' },
+  { id: 'park_run', label: 'Morning park run', category: 'Active' },
+  { id: 'live_music', label: 'Live acoustic / jazz', category: 'Night' },
+  { id: 'bookstore', label: 'Bookstore & pastries', category: 'Cozy' },
+  { id: 'cooking_night', label: 'Cook dinner together', category: 'Foodie' },
+  { id: 'beach_drive', label: 'Coastal drive', category: 'Scenic' },
+  { id: 'board_games', label: 'Board games cafe', category: 'Playful' },
+  { id: 'rooftop', label: 'Rooftop city lights', category: 'Night' },
+] as const;
+
+export type FirstDateCardId = (typeof FIRST_DATE_CARDS)[number]['id'];
 
 export interface DiscoveryProfile {
   id: string;
@@ -225,6 +277,10 @@ export interface DiscoveryProfile {
   travelStartDate?: string;
   travelEndDate?: string;
   fastResponder?: boolean;
+  firstThreeDates?: string[];
+  rhythmStyle?: RhythmStyle | '';
+  socialEnergy?: SocialEnergy | '';
+  planningStyle?: PlanningStyle | '';
   /** Polar angle in degrees for stylized radar map */
   radarAngle: number;
   /** Normalized radius (0.18 - 0.88) for local/global radar */
@@ -279,6 +335,10 @@ export interface PublicProfileDoc {
   travelStartDate?: string;
   travelEndDate?: string;
   fastResponder?: boolean;
+  firstThreeDates?: string[];
+  rhythmStyle?: RhythmStyle | '';
+  socialEnergy?: SocialEnergy | '';
+  planningStyle?: PlanningStyle | '';
   createdAt?: unknown;
   updatedAt?: unknown;
 }

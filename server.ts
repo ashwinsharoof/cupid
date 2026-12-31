@@ -809,10 +809,10 @@ Check carefully:
       try {
         const result = await vite.transformRequest('/@vite/client');
         if (!result) return next();
-        const code = result.code.replace(
-          'transport.connect(createHMRHandler(handleMessage));',
-          '/* HMR WebSocket disabled in middleware mode */',
-        );
+        const code = result.code
+          .replaceAll('wsTransport.connect(handlers)', 'Promise.resolve()')
+          .replaceAll('wsTransport.disconnect()', 'Promise.resolve()')
+          .replaceAll('wsTransport.send(data)', 'Promise.resolve()');
         res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
         res.send(code);
       } catch (err) {

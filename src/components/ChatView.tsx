@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   BookOpen,
   CalendarHeart,
@@ -9,6 +11,7 @@ import {
   Languages,
   MessageCircle,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserX,
@@ -21,6 +24,7 @@ import {
   DATE_VIBES,
   parseGameMessage,
 } from '../lib/minigames';
+import { analyzeConversationScamRisk } from '../lib/scamGuard';
 import { getLocalTimeStatus } from '../lib/timezones';
 import type {
   ChatMessageDoc,
@@ -33,8 +37,9 @@ import type {
   PublicProfileDoc,
   SafetyCheckInDoc,
 } from '../types';
-import { LIMITS } from '../types';
+import { ACTIVE_CHAT_CAP_FREE, LIMITS } from '../types';
 import { AvatarPortrait } from './AvatarPortrait';
+import { FirstThreeDatesCard } from './FirstThreeDatesCard';
 
 interface ChatViewProps {
   matches: MatchDoc[];
@@ -109,6 +114,22 @@ export function ChatView({
   const [confirmUnmatch, setConfirmUnmatch] = useState(false);
   const [unmatching, setUnmatching] = useState(false);
 
+  // Active Chat Cap (Anti-Ghosting) state persisted per user
+  const pausedStorageKey = `cupid_paused_matches_${currentUserPublic.userId}`;
+  const [inboxTab, setInboxTab] = useState<'active' | 'paused'>('active');
+  const [pausedIds, setPausedIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(`cupid_paused_matches_${currentUserPublic.userId}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dismissedScamAlertFor, setDismissedScamAlertFor] = useState<Record<string, boolean>>({});
+  const [datesDrawerOpen, setDatesDrawerOpen] = useState(false);
+
   // Mini-games drawer
   const [gamesOpen, setGamesOpen] = useState(false);
   const [gameTab, setGameTab] = useState<MiniGameType>('two_truths');
@@ -123,6 +144,34 @@ export function ChatView({
   const [gameChoices, setGameChoices] = useState<Record<string, number | string>>({});
 
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const togglePauseMatch = (matchId: string) => {
+    setPausedIds((prev) => {
+      const next = prev.includes(matchId)
+        ? prev.filter((id) => id !== matchId)
+        : [...prev, matchId];
+      try {
+        window.localStorage.setItem(pausedStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const hasUnlimitedChatSlots = privateAccount.goldTier !== 'free';
+  const activeMatches = useMemo(
+    () => matches.filter((m) => !pausedIds.includes(m.matchId)),
+    [matches, pausedIds],
+  );
+  const pausedMatches = useMemo(
+    () => matches.filter((m) => pausedIds.includes(m.matchId)),
+    [matches, pausedIds],
+  );
+  const displayedMatches = inboxTab === 'active' ? activeMatches : pausedMatches;
+  const isAtChatCap = !hasUnlimitedChatSlots && activeMatches.length >= ACTIVE_CHAT_CAP_FREE;
+
+  const scamAlert = useMemo(() => analyzeConversationScamRisk(messages), [messages]);
 
   const activeMatch = matches.find((m) => m.matchId === activeMatchId) || null;
   const partnerProfile = activeMatch
@@ -158,6 +207,7 @@ export function ChatView({
     setChatError(null);
     setConfirmUnmatch(false);
     setGamesOpen(false);
+    setDatesDrawerOpen(false);
   }, [activeMatchId]);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -365,53 +415,119 @@ export function ChatView({
           activeMatch ? 'hidden lg:flex' : 'flex'
         }`}
       >
-        <div className="p-4 border-b border-white/10">
-          <h2 className="font-display text-base font-bold text-white">
-            Matches ({matches.length})
-          </h2>
-          <p className="text-xs text-[#a199b5]">
-            Translating into {privateAccount.preferredLanguage}
-          </p>
+        <div className="p-4 border-b border-white/10 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-white">
+                Matches ({matches.length})
+              </h2>
+              <p className="text-xs text-[#a199b5]">
+                Translating into {privateAccount.preferredLanguage}
+              </p>
+            </div>
+            <span
+              className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                isAtChatCap ? 'text-amber-300' : 'text-emerald-300'
+              }`}
+            >
+              {hasUnlimitedChatSlots
+                ? `${activeMatches.length} active · Unlimited`
+                : `${activeMatches.length}/${ACTIVE_CHAT_CAP_FREE} focus slots`}
+            </span>
+          </div>
+
+          {!hasUnlimitedChatSlots && (
+            <div className="space-y-1">
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    isAtChatCap ? 'bg-amber-400' : 'rose-violet-gradient'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, (activeMatches.length / ACTIVE_CHAT_CAP_FREE) * 100)}%`,
+                  }}
+                />
+              </div>
+              {isAtChatCap && (
+                <p className="text-[10px] text-amber-200/90 leading-snug">
+                  Focus cap reached — pause a quiet chat to keep replies lively.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-1 bg-white/5 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setInboxTab('active')}
+              className={`min-h-[32px] rounded-lg text-xs font-medium transition-colors tabular-nums ${
+                inboxTab === 'active'
+                  ? 'bg-white/14 text-white'
+                  : 'text-[#a199b5] hover:text-white'
+              }`}
+            >
+              Active ({activeMatches.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setInboxTab('paused')}
+              className={`min-h-[32px] rounded-lg text-xs font-medium transition-colors tabular-nums ${
+                inboxTab === 'paused'
+                  ? 'bg-white/14 text-white'
+                  : 'text-[#a199b5] hover:text-white'
+              }`}
+            >
+              Paused ({pausedMatches.length})
+            </button>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-white/6">
-          {matches.map((match) => {
-            const profile = profiles.find((p) => p.id === match.partnerId);
-            const selected = match.matchId === activeMatch?.matchId;
-            return (
-              <button
-                key={match.matchId}
-                type="button"
-                onClick={() => onSelectMatch(match.matchId)}
-                className={`w-full p-3.5 flex items-center gap-3 text-left transition-colors min-h-[68px] ${
-                  selected ? 'bg-rose-500/14' : 'hover:bg-white/5'
-                }`}
-              >
-                <AvatarPortrait
-                  src={match.partnerPhotoUrl || profile?.photoUrl}
-                  alt={match.partnerName}
-                  initials={profile?.initials || match.partnerName.slice(0, 2).toUpperCase()}
-                  fallbackGradient={
-                    profile?.fallbackGradient || 'linear-gradient(135deg, #4b1d3d, #241335)'
-                  }
-                  className="w-12 h-12 rounded-full shrink-0"
-                  showMonogramSize="sm"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium text-sm text-white truncate">
-                      {match.partnerName}
+          {displayedMatches.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#9e91b5]">
+              {inboxTab === 'active'
+                ? 'No active chats. Resume a paused chat or start a new conversation.'
+                : 'No paused chats. Pause quiet threads to keep your inbox focused.'}
+            </div>
+          ) : (
+            displayedMatches.map((match) => {
+              const profile = profiles.find((p) => p.id === match.partnerId);
+              const selected = match.matchId === activeMatch?.matchId;
+              return (
+                <button
+                  key={match.matchId}
+                  type="button"
+                  onClick={() => onSelectMatch(match.matchId)}
+                  className={`w-full p-3.5 flex items-center gap-3 text-left transition-colors min-h-[68px] ${
+                    selected ? 'bg-rose-500/14' : 'hover:bg-white/5'
+                  }`}
+                >
+                  <AvatarPortrait
+                    src={match.partnerPhotoUrl || profile?.photoUrl}
+                    alt={match.partnerName}
+                    initials={profile?.initials || match.partnerName.slice(0, 2).toUpperCase()}
+                    fallbackGradient={
+                      profile?.fallbackGradient || 'linear-gradient(135deg, #4b1d3d, #241335)'
+                    }
+                    className="w-12 h-12 rounded-full shrink-0"
+                    showMonogramSize="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-sm text-white truncate">
+                        {match.partnerName}
+                      </p>
+                      <span className="text-[11px] text-[#766d8c] shrink-0">
+                        {match.partnerLanguage}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#a199b5] truncate mt-0.5">
+                      {match.lastMessage || `Say hello in ${match.partnerCity}`}
                     </p>
-                    <span className="text-[11px] text-[#766d8c] shrink-0">
-                      {match.partnerLanguage}
-                    </span>
                   </div>
-                  <p className="text-xs text-[#a199b5] truncate mt-0.5">
-                    {match.lastMessage || `Say hello in ${match.partnerCity}`}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })
+          )}
         </div>
       </aside>
 
@@ -503,6 +619,39 @@ export function ChatView({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setDatesDrawerOpen((prev) => !prev)}
+                    aria-label="Show First 3 Dates compatibility"
+                    title="First 3 Dates"
+                    className={`min-h-[38px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+                      datesDrawerOpen
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/40 text-fuchsia-100'
+                        : 'bg-white/6 hover:bg-white/12 border-white/10 text-[#d8d1e6]'
+                    }`}
+                  >
+                    <CalendarHeart className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Dates</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePauseMatch(activeMatch.matchId)}
+                    aria-label={
+                      pausedIds.includes(activeMatch.matchId)
+                        ? 'Resume conversation'
+                        : 'Pause conversation to free a focus slot'
+                    }
+                    title={
+                      pausedIds.includes(activeMatch.matchId) ? 'Resume chat' : 'Pause chat'
+                    }
+                    className="min-h-[38px] min-w-[38px] rounded-xl bg-white/6 hover:bg-white/12 text-[#a199b5] hover:text-white flex items-center justify-center transition-colors"
+                  >
+                    {pausedIds.includes(activeMatch.matchId) ? (
+                      <ArchiveRestore className="w-4 h-4 text-emerald-300" />
+                    ) : (
+                      <Archive className="w-4 h-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       onReportUser({
                         userId: activeMatch.partnerId,
@@ -576,10 +725,99 @@ export function ChatView({
                     </button>
                     <button
                       type="button"
+                      onClick={() => togglePauseMatch(activeMatch.matchId)}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/14 text-[#d8d1e6]"
+                    >
+                      Pause to free slot
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setConfirmUnmatch(true)}
                       className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/14 text-[#d8d1e6]"
                     >
                       Unmatch
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* First 3 Dates Compatibility Drawer */}
+              {datesDrawerOpen && partnerProfile && (
+                <div className="pt-1">
+                  <FirstThreeDatesCard
+                    profile={partnerProfile}
+                    currentUserProfile={currentUserPublic}
+                    title={`First 3 Dates with ${activeMatch.partnerName}`}
+                    onSuggestDate={async (label) => {
+                      await onSendGameMessage(activeMatch, {
+                        type: 'first_date',
+                        title: 'Plan Our First Date',
+                        dateVibe: label,
+                        dateTime: DATE_TIMES[0],
+                        dateSpot: activeMatch.partnerCity,
+                        city: activeMatch.partnerCity,
+                      });
+                      setDatesDrawerOpen(false);
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Private Real-Time Scam Guard Banner */}
+              {scamAlert.level !== 'none' && !dismissedScamAlertFor[activeMatch.matchId] && (
+                <div
+                  className={`rounded-2xl p-3.5 border text-xs space-y-2 ${
+                    scamAlert.level === 'high'
+                      ? 'bg-rose-500/14 border-rose-400/40 text-rose-100'
+                      : 'bg-amber-500/12 border-amber-400/35 text-amber-100'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <ShieldAlert
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          scamAlert.level === 'high' ? 'text-rose-300' : 'text-amber-300'
+                        }`}
+                      />
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-white">{scamAlert.title}</p>
+                        <p className="text-[11px] opacity-90 leading-relaxed">
+                          {scamAlert.summary}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDismissedScamAlertFor((prev) => ({
+                          ...prev,
+                          [activeMatch.matchId]: true,
+                        }))
+                      }
+                      aria-label="Dismiss Scam Guard alert"
+                      className="text-white/60 hover:text-white p-1 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <ul className="list-disc pl-6 space-y-0.5 text-[11px] opacity-90">
+                    {scamAlert.tips.map((tip) => (
+                      <li key={tip}>{tip}</li>
+                    ))}
+                  </ul>
+                  <div className="flex items-center gap-2 pl-6 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onReportUser({
+                          userId: activeMatch.partnerId,
+                          displayName: activeMatch.partnerName,
+                        })
+                      }
+                      className="min-h-[30px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold inline-flex items-center gap-1"
+                    >
+                      <Flag className="w-3 h-3" />
+                      <span>Report {activeMatch.partnerName}</span>
                     </button>
                   </div>
                 </div>
@@ -751,6 +989,13 @@ export function ChatView({
                       >
                         <p>{displayedText}</p>
                       </div>
+
+                      {!isMe && msg.id && scamAlert.flaggedMessageIds.includes(msg.id) && (
+                        <p className="mt-1 px-1 text-[10px] font-medium text-amber-300 inline-flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3 shrink-0" />
+                          <span>Scam Guard flagged this message — private alert</span>
+                        </p>
+                      )}
 
                       {!isMe && msg.id && (
                         <div className="flex flex-wrap items-center gap-3 mt-1 px-1">

@@ -37,6 +37,11 @@ import { ChatView } from './components/ChatView';
 import { CheckoutModal, type PaymentConfirmation } from './components/CheckoutModal';
 import { DiscoverView } from './components/DiscoverView';
 import { EditProfileModal, type EditProfilePayload } from './components/EditProfileModal';
+import {
+  FirstThreeDatesModal,
+  type FirstThreeDatesPayload,
+} from './components/FirstThreeDatesModal';
+import { FriendVouchPage } from './components/FriendVouchPage';
 import { LikesView } from './components/LikesView';
 import { LivePlanModal } from './components/LivePlanModal';
 import { MatchOverlay } from './components/MatchOverlay';
@@ -92,6 +97,7 @@ import {
   type SafetyCheckInDoc,
   type StoreProduct,
   type VerificationRequestDoc,
+  type VouchDoc,
 } from './types';
 
 const ADMIN_EMAIL = 'ashwinsharoof01@gmail.com';
@@ -147,6 +153,20 @@ export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(
     () => typeof window !== 'undefined' && window.location.pathname === '/admin',
   );
+  const [isVouchRoute, setIsVouchRoute] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.location.pathname === '/vouch',
+  );
+  const [vouchParams, setVouchParams] = useState<{ uid: string; name: string }>(() => {
+    if (typeof window === 'undefined') return { uid: '', name: '' };
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      uid: (sp.get('uid') || '').trim().slice(0, 128),
+      name: (sp.get('name') || '').trim().slice(0, 60),
+    };
+  });
+  const [vouchesByUid, setVouchesByUid] = useState<Record<string, VouchDoc[]>>({});
+  const [firstThreeDatesOpen, setFirstThreeDatesOpen] = useState(false);
+  const [firstThreeDatesSaving, setFirstThreeDatesSaving] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -177,9 +197,24 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setIsAdminRoute(window.location.pathname === '/admin');
+      setIsVouchRoute(window.location.pathname === '/vouch');
+      if (window.location.pathname === '/vouch') {
+        const sp = new URLSearchParams(window.location.search);
+        setVouchParams({
+          uid: (sp.get('uid') || '').trim().slice(0, 128),
+          name: (sp.get('name') || '').trim().slice(0, 60),
+        });
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const exitVouchRoute = useCallback(() => {
+    if (window.location.pathname === '/vouch') {
+      window.history.pushState({}, '', '/');
+    }
+    setIsVouchRoute(false);
   }, []);
 
   const navigateToAdmin = useCallback(() => {
@@ -253,6 +288,7 @@ export default function App() {
             verificationSnap,
             livePlansSnap,
             safetySnap,
+            vouchesSnap,
           ] = await Promise.all([
             getDocs(query(collection(db, 'swipes'), where('fromUid', '==', uid), limit(100))),
             getDocs(query(collection(db, 'revealed_likes'), where('ownerUid', '==', uid), limit(50))),
@@ -262,9 +298,20 @@ export default function App() {
             getDoc(doc(db, 'verification_requests', uid)),
             getDocs(query(collection(db, 'live_plans'), where('isActive', '==', true), limit(25))),
             getDoc(doc(db, 'safety_checkins', uid)),
+            getDocs(query(collection(db, 'vouches'), limit(100))).catch(() => null),
           ]);
 
           if (cancelled) return;
+
+          if (vouchesSnap) {
+            const grouped: Record<string, VouchDoc[]> = {};
+            vouchesSnap.forEach((d) => {
+              const v = { id: d.id, ...(d.data() as VouchDoc) };
+              if (!grouped[v.targetUid]) grouped[v.targetUid] = [];
+              grouped[v.targetUid].push(v);
+            });
+            setVouchesByUid(grouped);
+          }
 
           if (verificationSnap.exists()) {
             setVerificationRequest(verificationSnap.data() as VerificationRequestDoc);
@@ -356,6 +403,10 @@ export default function App() {
               travelStartDate: data.travelStartDate,
               travelEndDate: data.travelEndDate,
               fastResponder: data.fastResponder,
+              firstThreeDates: data.firstThreeDates,
+              rhythmStyle: data.rhythmStyle,
+              socialEnergy: data.socialEnergy,
+              planningStyle: data.planningStyle,
               radarAngle: Math.abs(data.displayName.charCodeAt(0) * 19) % 360,
               radarRadius: 0.38,
               isRealUser: true,
@@ -1608,6 +1659,54 @@ export default function App() {
     }
   };
 
+  const handleSaveFirstThreeDates = async (payload: FirstThreeDatesPayload) => {
+    if (!user || !publicProfile) return;
+    setFirstThreeDatesSaving(true);
+    try {
+      await updateDoc(doc(db, 'users_public', user.uid), {
+        userId: user.uid,
+        firstThreeDates: payload.firstThreeDates.slice(0, 3),
+        rhythmStyle: payload.rhythmStyle,
+        socialEnergy: payload.socialEnergy,
+        planningStyle: payload.planningStyle,
+        updatedAt: serverTimestamp(),
+      });
+      setPublicProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              firstThreeDates: payload.firstThreeDates.slice(0, 3),
+              rhythmStyle: payload.rhythmStyle,
+              socialEnergy: payload.socialEnergy,
+              planningStyle: payload.planningStyle,
+            }
+          : prev,
+      );
+      setFirstThreeDatesOpen(false);
+      showToast('First 3 Dates updated');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users_public/${user.uid}`);
+      showToast('Could not save compatibility cards right now');
+    } finally {
+      setFirstThreeDatesSaving(false);
+    }
+  };
+
+  const handleDeleteVouch = async (vouchId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'vouches', vouchId));
+      setVouchesByUid((prev) => ({
+        ...prev,
+        [user.uid]: (prev[user.uid] || []).filter((v) => v.id !== vouchId),
+      }));
+      showToast('Vouch removed');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `vouches/${vouchId}`);
+      showToast('Could not remove vouch right now');
+    }
+  };
+
   const handleSendMessage = async (match: MatchDoc, text: string) => {
     if (!user || !privateAccount) return;
     setSendingMessage(true);
@@ -2023,7 +2122,7 @@ export default function App() {
     showToast('Passed profiles restored for browsing');
   };
 
-  if (!authReady || (!isAdminRoute && user && profileLoading)) {
+  if (!authReady || (!isAdminRoute && !isVouchRoute && user && profileLoading)) {
     return (
       <div className="min-h-screen cupid-canvas flex items-center justify-center">
         <div className="text-center space-y-3">
@@ -2031,6 +2130,19 @@ export default function App() {
           <p className="text-xs text-[#a199b5]">Loading your profile…</p>
         </div>
       </div>
+    );
+  }
+
+  if (isVouchRoute) {
+    return (
+      <FriendVouchPage
+        targetUid={vouchParams.uid}
+        targetName={vouchParams.name}
+        authUser={user}
+        currentUserProfile={publicProfile}
+        onSignInGoogle={handleGoogleSignIn}
+        onExit={exitVouchRoute}
+      />
     );
   }
 
@@ -2275,6 +2387,8 @@ export default function App() {
             profiles={allProfiles}
             swipedIds={swipedIds}
             privateAccount={privateAccount}
+            currentUserProfile={publicProfile}
+            vouchesByUid={vouchesByUid}
             currency={currency}
             defaultInterestedIn={userPreference}
             onLike={handleLike}
@@ -2368,7 +2482,9 @@ export default function App() {
             verificationRequest={verificationRequest}
             myLivePlan={myLivePlan}
             safetyCheckIn={safetyCheckIn}
+            myVouches={vouchesByUid[user.uid] || []}
             onOpenEditProfile={() => setEditProfileOpen(true)}
+            onOpenFirstThreeDates={() => setFirstThreeDatesOpen(true)}
             onOpenVerification={() => setVerificationOpen(true)}
             onOpenStatusComposer={() => setStatusModalOpen(true)}
             onOpenLivePlanModal={() => setLivePlanModalOpen(true)}
@@ -2378,6 +2494,7 @@ export default function App() {
               );
               setSafetyModalOpen(true);
             }}
+            onDeleteVouch={handleDeleteVouch}
             onUpdateLanguage={handleUpdateLanguage}
             onUpdateBio={handleUpdateBio}
             onOpenStore={() => setActiveView('store')}
@@ -2504,6 +2621,14 @@ export default function App() {
           submitting={reportSubmitting}
           onClose={() => setReportTarget(null)}
           onSubmit={handleSubmitReport}
+        />
+      )}
+      {firstThreeDatesOpen && (
+        <FirstThreeDatesModal
+          profile={publicProfile}
+          saving={firstThreeDatesSaving}
+          onClose={() => setFirstThreeDatesOpen(false)}
+          onSave={handleSaveFirstThreeDates}
         />
       )}
     </div>
